@@ -96,8 +96,8 @@ function getValues() {
 function displayResult(result) {
   const element = document.querySelector('#result');
   const best = findBestRanges(result);
-  // Khi tìm best range thì chỉ hiện bảng + biểu đồ, không in JSON
-  element.innerHTML = best ? '' : JSON.stringify(result, null, 2);
+  // JSON giữ nguyên kết quả count (không chèn best range, best range hiện ở bảng riêng)
+  element.innerHTML = JSON.stringify(result, null, 2);
   drawChart(result, best);
   drawBestRanges(best);
 }
