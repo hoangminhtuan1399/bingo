@@ -95,7 +95,261 @@ function getValues() {
 
 function displayResult(result) {
   const element = document.querySelector('#result');
-  element.innerHTML = JSON.stringify(result, null, 2);
+  const best = findBestRanges(result);
+  let shown = result;
+  if (best) {
+    // Một chuỗi → mảng top; nhiều chuỗi (index) → object theo tên chuỗi
+    const bestRanges = best.length === 1 ? best[0].list : Object.fromEntries(best.map((b) => [b.name, b.list]));
+    shown = { newest: result.newest, bestRanges, ...result };
+  }
+  element.innerHTML = JSON.stringify(shown, null, 2);
+  drawChart(result, best);
+  drawBestRanges(best);
+}
+
+// Tìm khoảng [min, min+range-1] (range = ô Range) mà các lần trúng có count trong khoảng phân bố đều nhất:
+// chuỗi liên tiếp các lần trúng có count NGOÀI khoảng càng ngắn càng tốt.
+// Xếp hạng: chuỗi ngoài dài nhất ↑, độ lệch chuẩn các chuỗi ngoài ↑, số lần trúng trong khoảng ↓. Min quét từ 1; khoảng có max > Max Range thì bỏ (trống = không giới hạn, quét đến count lớn nhất).
+// Chuỗi ngoài chỉ tính các lần trúng có count > max; count < min (ra trước khi tới khoảng) bị bỏ qua, không ngắt chuỗi.
+function findBestRanges(result, topN = 5) {
+  const width = parseInt(document.querySelector('#range').value);
+  if (!(width > 0)) return null;
+  const series = extractSeries(result).filter((s) => s.points.length);
+  if (!series.length) return null;
+  const maxRangeInput = parseInt(document.querySelector('#max-range').value);
+
+  const best = series.map((s) => {
+    // Bỏ điểm cuối chưa ra kết quả (đang chạy)
+    const counts = s.points.filter((p) => p.winningResult !== undefined).map((p) => p.y);
+    // max = min + width - 1 không được vượt Max Range nhập vào
+    const maxMin = maxRangeInput > 0 ? maxRangeInput - width + 1 : Math.max(0, ...counts);
+    const list = [];
+    for (let min = 1; min <= maxMin; min++) {
+      const max = min + width - 1;
+      const streaks = []; // số lần trúng liên tiếp ngoài khoảng (count > max) giữa các lần trúng trong khoảng
+      let run = 0, hits = 0, before = 0;
+      counts.forEach((c) => {
+        if (c > max) run++; // chờ qua hết khoảng mà chưa ra → tính là ngoài khoảng
+        else if (c >= min) { streaks.push(run); run = 0; hits++; }
+        else before++; // ra trước khi tới khoảng (count < min): chưa kịp vào khoảng nên không tính, không ngắt chuỗi
+      });
+      if (!hits) continue;
+      const currentOut = run;
+      streaks.push(run);
+      const mean = streaks.reduce((a, b) => a + b, 0) / streaks.length;
+      const std = Math.sqrt(streaks.reduce((a, b) => a + (b - mean) ** 2, 0) / streaks.length);
+      list.push({
+        min, max, hits, before, total: counts.length,
+        longestOut: Math.max(...streaks),
+        meanOut: +mean.toFixed(2),
+        stdOut: +std.toFixed(2),
+        currentOut
+      });
+    }
+    list.sort((a, b) => a.longestOut - b.longestOut || a.stdOut - b.stdOut || b.hits - a.hits);
+    return { name: s.name, list: list.slice(0, topN) };
+  });
+  return best.some((b) => b.list.length) ? best : null;
+}
+
+function drawBestRanges(best) {
+  const box = document.querySelector('#best-ranges');
+  if (!box) return;
+  if (!best) {
+    box.innerHTML = '';
+    return;
+  }
+  const rows = (b) => b.list.map((r, i) => `<tr${i === 0 ? ' style="font-weight:bold"' : ''}>
+    <td>${r.min}–${r.max}</td><td>${r.hits}/${r.total}</td><td>${r.before}</td><td>${r.longestOut}</td><td>${r.meanOut}</td><td>${r.stdOut}</td><td>${r.currentOut}</td></tr>`).join('');
+  box.innerHTML = best.map((b) => `<div style="font:12px sans-serif;margin:8px 0 2px">Khoảng tốt nhất${best.length > 1 ? ` — ${b.name}` : ''}</div>
+    <table border="1" cellpadding="3" style="border-collapse:collapse;font:12px sans-serif">
+      <tr><th>Khoảng</th><th>Trúng trong khoảng</th><th>Ra trước khoảng</th><th>Chuỗi ngoài dài nhất</th><th>TB chuỗi ngoài</th><th>Độ lệch chuẩn</th><th>Đang chờ</th></tr>
+      ${rows(b)}
+    </table>`).join('');
+}
+
+// Biểu đồ mặc định ẩn, bấm nút để bật/tắt (vẫn được vẽ sẵn khi ẩn)
+function handleToggleChart() {
+  const box = document.querySelector('#chart');
+  box.hidden = !box.hidden;
+  document.querySelector('#chart-toggle').textContent = box.hidden ? 'Hiện biểu đồ' : 'Ẩn biểu đồ';
+}
+
+// Lấy các chuỗi count (theo thứ tự thời gian, cũ → mới) từ kết quả countTotal/countTriple/countIndex
+function extractSeries(result) {
+  if (!result || typeof result !== 'object') return [];
+  const toSeries = (name, items) => {
+    const list = items.filter((it) => it && typeof it.count === 'number').reverse();
+    const stat = items.find((it) => it && typeof it.mean === 'number');
+    return {
+      name,
+      mean: stat ? stat.mean : null,
+      points: list.map((it) => ({ y: it.count, index: it.index, winningResult: it.winningResult, drawAt: it.drawAt }))
+    };
+  };
+
+  const weekKeys = Object.keys(result).filter((k) => /^week_\d+$/.test(k));
+  if (weekKeys.length) {
+    // week_0 → week_N đang xếp từ mới đến cũ
+    const items = weekKeys.sort((a, b) => parseInt(a.slice(5)) - parseInt(b.slice(5))).flatMap((k) => result[k]);
+    return [toSeries('count', items)];
+  }
+  if (Array.isArray(result[0]) && Array.isArray(result[1]) && Array.isArray(result[2])) {
+    return [0, 1, 2].map((i) => toSeries(`vị trí ${i + 1}`, result[i]));
+  }
+  return [];
+}
+
+// Biểu đồ có zoom: lăn chuột = zoom tại con trỏ, kéo = di chuyển, nhấp đôi / nút ⟲ = reset, pinch trên cảm ứng
+function drawChart(result, best) {
+  const box = document.querySelector('#chart');
+  if (!box) return;
+  const series = extractSeries(result).filter((s) => s.points.length);
+  if (!series.length) {
+    box.innerHTML = '';
+    return;
+  }
+
+  const colors = ['#1e40af', '#dc2626', '#16a34a'];
+  const W = 1200, H = 280, L = 40, R = 12, T = 12, B = 28;
+  const plotW = W - L - R;
+  const n = Math.max(...series.map((s) => s.points.length));
+  const minSpan = Math.min(n - 1, 10) || 1;
+  const view = { start: 0, end: Math.max(n - 1, 1) };
+
+  box.innerHTML = '';
+  const bar = document.createElement('div');
+  bar.style.cssText = 'font:12px sans-serif;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:4px';
+  const legend = series.length > 1
+    ? series.map((s, i) => `<span style="color:${colors[i % colors.length]};margin-right:6px">● ${s.name}</span>`).join('')
+    : '';
+  bar.innerHTML = `${legend}<button type="button" data-z="in">＋</button><button type="button" data-z="out">－</button><button type="button" data-z="reset">⟲</button><span data-role="range" style="color:#666"></span>`;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
+  svg.setAttribute('width', '100%');
+  svg.style.cssText = `max-width:${W}px;font:11px sans-serif;display:block;touch-action:pan-y;user-select:none;cursor:grab`;
+  box.append(bar, svg);
+  const rangeLabel = bar.querySelector('[data-role=range]');
+
+  function render() {
+    const i0 = Math.max(0, Math.floor(view.start));
+    const i1 = Math.min(n - 1, Math.ceil(view.end));
+    const span = view.end - view.start;
+    let maxY = 0;
+    series.forEach((s) => {
+      for (let i = i0; i <= i1 && i < s.points.length; i++) maxY = Math.max(maxY, s.points[i].y);
+      if (s.mean !== null) maxY = Math.max(maxY, s.mean);
+    });
+    const step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => maxY / s <= 6) || 1000;
+    const top = Math.max(Math.ceil(maxY / step) * step, step);
+    const x = (i) => L + ((i - view.start) / span) * plotW;
+    const y = (v) => T + (1 - v / top) * (H - T - B);
+
+    let out = `<defs><clipPath id="chart-clip"><rect x="${L}" y="${T}" width="${plotW}" height="${H - T - B}" /></clipPath></defs>`;
+    for (let v = 0; v <= top; v += step) {
+      out += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#999" stroke-opacity="0.25" />`;
+      out += `<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" fill="#666">${v}</text>`;
+    }
+    out += `<text x="${L}" y="${H - 8}" fill="#666">#${i0 + 1}</text>`;
+    out += `<text x="${W - R}" y="${H - 8}" text-anchor="end" fill="#666">#${i1 + 1} / ${n}</text>`;
+
+    out += '<g clip-path="url(#chart-clip)">';
+    const showDots = i1 - i0 <= 300;
+    series.forEach((s, si) => {
+      const color = colors[si % colors.length];
+      // Dải khoảng min-max tốt nhất (hạng 1)
+      const bandSrc = best && best.find((b) => b.name === s.name);
+      const band = bandSrc && bandSrc.list[0];
+      if (band) {
+        out += `<rect x="${L}" y="${y(band.max + 0.5)}" width="${plotW}" height="${y(band.min - 0.5) - y(band.max + 0.5)}" fill="${color}" fill-opacity="0.12"><title>Khoảng tốt nhất ${band.min}–${band.max}</title></rect>`;
+      }
+      if (s.mean !== null) {
+        out += `<line x1="${L}" x2="${W - R}" y1="${y(s.mean)}" y2="${y(s.mean)}" stroke="${color}" stroke-dasharray="4 4" stroke-opacity="0.6" />`;
+      }
+      const a = Math.max(0, i0 - 1), b = Math.min(s.points.length - 1, i1 + 1);
+      const pts = [];
+      for (let i = a; i <= b; i++) pts.push(`${x(i)},${y(s.points[i].y)}`);
+      out += `<polyline fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round" points="${pts.join(' ')}" />`;
+      if (showDots) {
+        for (let i = a; i <= b; i++) {
+          const p = s.points[i];
+          const open = p.winningResult === undefined; // điểm cuối chưa ra kết quả (đang chạy) vẽ rỗng
+          const tip = `${s.name}: ${p.y}${open ? ' (đang chạy)' : ` (kết quả ${p.winningResult})`}${p.drawAt ? ` - ${p.drawAt}` : ''}`;
+          out += `<circle cx="${x(i)}" cy="${y(p.y)}" r="3" fill="${open ? '#fff' : color}" stroke="${color}"><title>${tip}</title></circle>`;
+        }
+      }
+    });
+    out += '</g>';
+    svg.innerHTML = out;
+    rangeLabel.textContent = `${i1 - i0 + 1}/${n} điểm`;
+  }
+
+  function clampView(start, span) {
+    span = Math.min(Math.max(span, minSpan), Math.max(n - 1, 1));
+    start = Math.min(Math.max(start, 0), Math.max(n - 1, 1) - span);
+    view.start = start;
+    view.end = start + span;
+  }
+  // frac: vị trí con trỏ trong vùng vẽ (0..1) được giữ cố định khi zoom
+  function zoom(factor, frac) {
+    const span = view.end - view.start;
+    const anchor = view.start + frac * span;
+    const newSpan = span * factor;
+    clampView(anchor - frac * newSpan, newSpan);
+    render();
+  }
+  const fracOf = (clientX) => {
+    const rect = svg.getBoundingClientRect();
+    return Math.min(Math.max(((clientX - rect.left) / rect.width * W - L) / plotW, 0), 1);
+  };
+
+  bar.addEventListener('click', (e) => {
+    const z = e.target.dataset && e.target.dataset.z;
+    if (z === 'in') zoom(0.5, 0.5);
+    else if (z === 'out') zoom(2, 0.5);
+    else if (z === 'reset') { clampView(0, n); render(); }
+  });
+  svg.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    zoom(e.deltaY < 0 ? 0.8 : 1.25, fracOf(e.clientX));
+  }, { passive: false });
+  svg.addEventListener('dblclick', () => { clampView(0, n); render(); });
+
+  const pointers = new Map();
+  let pinchDist = 0;
+  svg.addEventListener('pointerdown', (e) => {
+    svg.setPointerCapture(e.pointerId);
+    pointers.set(e.pointerId, { x: e.clientX });
+    if (pointers.size === 2) pinchDist = Math.abs([...pointers.values()][0].x - [...pointers.values()][1].x);
+    svg.style.cursor = 'grabbing';
+  });
+  svg.addEventListener('pointermove', (e) => {
+    const p = pointers.get(e.pointerId);
+    if (!p) return;
+    if (pointers.size === 1) {
+      const rect = svg.getBoundingClientRect();
+      const span = view.end - view.start;
+      const dx = e.clientX - p.x;
+      clampView(view.start - (dx / rect.width * W / plotW) * span, span);
+      p.x = e.clientX;
+      render();
+    } else if (pointers.size === 2) {
+      p.x = e.clientX;
+      const [a, b] = [...pointers.values()];
+      const dist = Math.abs(a.x - b.x);
+      if (pinchDist > 0 && dist > 0) zoom(pinchDist / dist, fracOf((a.x + b.x) / 2));
+      pinchDist = dist;
+    }
+  });
+  const release = (e) => {
+    pointers.delete(e.pointerId);
+    pinchDist = 0;
+    if (!pointers.size) svg.style.cursor = 'grab';
+  };
+  svg.addEventListener('pointerup', release);
+  svg.addEventListener('pointercancel', release);
+
+  render();
 }
 
 function urlBase64ToUint8Array(base64) {
