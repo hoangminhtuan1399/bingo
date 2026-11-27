@@ -105,9 +105,9 @@ function displayResult(result) {
 // Tìm khoảng [min, min+range-1] (range = ô Range) mà các lần trúng có count trong khoảng phân bố đều nhất:
 // chuỗi liên tiếp các lần trúng có count NGOÀI khoảng càng ngắn càng tốt.
 // Điểm xếp hạng = (hits / total) / (1 + TB chuỗi ngoài): tỉ lệ trúng cao, chuỗi ngoài thấp → điểm cao (0..1).
-// Xếp hạng: điểm ↓, độ lệch chuẩn các chuỗi ngoài ↑, chuỗi ngoài dài nhất ↑. Min quét từ 1; khoảng có max > Max Range thì bỏ (trống = không giới hạn, quét đến count lớn nhất).
+// Xếp hạng mặc định: điểm ↓, độ lệch chuẩn các chuỗi ngoài ↑, chuỗi ngoài dài nhất ↑. Trả về toàn bộ khoảng; bảng chỉ hiện top 10 và cho sort theo từng cột. Min quét từ 1; khoảng có max > Max Range thì bỏ (trống = không giới hạn, quét đến count lớn nhất).
 // Chuỗi ngoài chỉ tính các lần trúng có count > max; count < min (ra trước khi tới khoảng) bị bỏ qua, không ngắt chuỗi.
-function findBestRanges(result, topN = 5) {
+function findBestRanges(result) {
   const width = parseInt(document.querySelector('#range').value);
   if (!(width > 0)) return null;
   const series = extractSeries(result).filter((s) => s.points.length);
@@ -134,17 +134,21 @@ function findBestRanges(result, topN = 5) {
       streaks.push(run);
       const mean = streaks.reduce((a, b) => a + b, 0) / streaks.length;
       const std = Math.sqrt(streaks.reduce((a, b) => a + (b - mean) ** 2, 0) / streaks.length);
+      const waitRatio = currentOut / Math.max(...streaks, 1);
+      const score = (hits / counts.length) / (1 + mean);
       list.push({
         min, max, hits, before, total: counts.length,
         longestOut: Math.max(...streaks),
         meanOut: +mean.toFixed(2),
         stdOut: +std.toFixed(2),
         currentOut,
-        score: +((hits / counts.length) / (1 + mean)).toFixed(4)
+        waitRatio: +waitRatio.toFixed(3),
+        score: +score.toFixed(4),
+        waitScore: +(waitRatio * score * 10000).toFixed(2) // Đang chờ / Dài nhất × Điểm xếp hạng × 10000 (tính từ giá trị chưa làm tròn)
       });
     }
     list.sort((a, b) => b.score - a.score || a.stdOut - b.stdOut || a.longestOut - b.longestOut);
-    return { name: s.name, list: list.slice(0, topN) };
+    return { name: s.name, list };
   });
   return best.some((b) => b.list.length) ? best : null;
 }
@@ -154,15 +158,43 @@ function drawBestRanges(best) {
   if (!box) return;
   if (!best) {
     box.innerHTML = '';
+    box.onclick = null;
     return;
   }
-  const rows = (b) => b.list.map((r, i) => `<tr${i === 0 ? ' style="font-weight:bold"' : ''}>
-    <td>${r.min}–${r.max}</td><td>${r.hits}/${r.total}</td><td>${r.before}</td><td>${r.longestOut}</td><td>${r.meanOut}</td><td>${r.stdOut}</td><td>${r.currentOut}</td><td>${r.score}</td></tr>`).join('');
-  box.innerHTML = best.map((b) => `<div style="font:12px sans-serif;margin:8px 0 2px">Khoảng tốt nhất${best.length > 1 ? ` — ${b.name}` : ''}</div>
-    <table border="1" cellpadding="3" style="border-collapse:collapse;font:12px sans-serif">
-      <tr><th>Khoảng</th><th>Trúng trong khoảng</th><th>Ra trước khoảng</th><th>Chuỗi ngoài dài nhất</th><th>TB chuỗi ngoài</th><th>Độ lệch chuẩn</th><th>Đang chờ</th><th>Điểm xếp hạng</th></tr>
-      ${rows(b)}
-    </table>`).join('');
+  const TOP = 10;
+  // Cột có thể sort (cao → thấp); mặc định theo điểm xếp hạng
+  const columns = [
+    { key: 'min', label: 'Khoảng', cell: (r) => `${r.min}–${r.max}` },
+    { key: 'hits', label: 'Trúng trong khoảng', cell: (r) => `${r.hits}/${r.total}` },
+    { key: 'before', label: 'Ra trước khoảng', cell: (r) => r.before },
+    { key: 'longestOut', label: 'Chuỗi ngoài dài nhất', cell: (r) => r.longestOut },
+    { key: 'meanOut', label: 'TB chuỗi ngoài', cell: (r) => r.meanOut },
+    { key: 'currentOut', label: 'Đang chờ', cell: (r) => r.currentOut },
+    { key: 'waitRatio', label: 'Đang chờ / dài nhất', cell: (r) => r.waitRatio },
+    { key: 'score', label: 'Điểm xếp hạng', cell: (r) => r.score },
+    { key: 'waitScore', label: 'Chờ/Dài nhất × Điểm × 10000', cell: (r) => r.waitScore }
+  ];
+  const sortKeys = best.map(() => 'score');
+
+  function render() {
+    box.innerHTML = best.map((b, bi) => {
+      const key = sortKeys[bi];
+      // Sort trên bản sao để thứ tự gốc (hạng 1 theo điểm) dùng tô dải trên biểu đồ không bị đổi
+      const rows = [...b.list].sort((x, y) => y[key] - x[key] || y.score - x.score).slice(0, TOP);
+      const head = columns.map((c) => `<th data-s="${bi}" data-k="${c.key}" style="cursor:pointer">${c.label}${c.key === key ? ' ▼' : ''}</th>`).join('');
+      const body = rows.map((r, i) => `<tr${i === 0 ? ' style="font-weight:bold"' : ''}>${columns.map((c) => `<td>${c.cell(r)}</td>`).join('')}</tr>`).join('');
+      return `<div style="font:12px sans-serif;margin:8px 0 2px">Top ${rows.length}/${b.list.length} khoảng${best.length > 1 ? ` — ${b.name}` : ''} (bấm tiêu đề cột để sort cao → thấp)</div>
+        <table border="1" cellpadding="3" style="border-collapse:collapse;font:12px sans-serif"><tr>${head}</tr>${body}</table>`;
+    }).join('');
+  }
+
+  box.onclick = (e) => {
+    const th = e.target.closest('th[data-k]');
+    if (!th) return;
+    sortKeys[+th.dataset.s] = th.dataset.k;
+    render();
+  };
+  render();
 }
 
 // Biểu đồ mặc định ẩn, bấm nút để bật/tắt (vẫn được vẽ sẵn khi ẩn)
