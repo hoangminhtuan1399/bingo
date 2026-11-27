@@ -104,7 +104,8 @@ function displayResult(result) {
 
 // Tìm khoảng [min, min+range-1] (range = ô Range) mà các lần trúng có count trong khoảng phân bố đều nhất:
 // chuỗi liên tiếp các lần trúng có count NGOÀI khoảng càng ngắn càng tốt.
-// Xếp hạng: chuỗi ngoài dài nhất ↑, độ lệch chuẩn các chuỗi ngoài ↑, số lần trúng trong khoảng ↓. Min quét từ 1; khoảng có max > Max Range thì bỏ (trống = không giới hạn, quét đến count lớn nhất).
+// Điểm xếp hạng = (hits / total) / (1 + TB chuỗi ngoài): tỉ lệ trúng cao, chuỗi ngoài thấp → điểm cao (0..1).
+// Xếp hạng: điểm ↓, độ lệch chuẩn các chuỗi ngoài ↑, chuỗi ngoài dài nhất ↑. Min quét từ 1; khoảng có max > Max Range thì bỏ (trống = không giới hạn, quét đến count lớn nhất).
 // Chuỗi ngoài chỉ tính các lần trúng có count > max; count < min (ra trước khi tới khoảng) bị bỏ qua, không ngắt chuỗi.
 function findBestRanges(result, topN = 5) {
   const width = parseInt(document.querySelector('#range').value);
@@ -138,10 +139,11 @@ function findBestRanges(result, topN = 5) {
         longestOut: Math.max(...streaks),
         meanOut: +mean.toFixed(2),
         stdOut: +std.toFixed(2),
-        currentOut
+        currentOut,
+        score: +((hits / counts.length) / (1 + mean)).toFixed(4)
       });
     }
-    list.sort((a, b) => a.longestOut - b.longestOut || a.stdOut - b.stdOut || b.hits - a.hits);
+    list.sort((a, b) => b.score - a.score || a.stdOut - b.stdOut || a.longestOut - b.longestOut);
     return { name: s.name, list: list.slice(0, topN) };
   });
   return best.some((b) => b.list.length) ? best : null;
@@ -155,10 +157,10 @@ function drawBestRanges(best) {
     return;
   }
   const rows = (b) => b.list.map((r, i) => `<tr${i === 0 ? ' style="font-weight:bold"' : ''}>
-    <td>${r.min}–${r.max}</td><td>${r.hits}/${r.total}</td><td>${r.before}</td><td>${r.longestOut}</td><td>${r.meanOut}</td><td>${r.stdOut}</td><td>${r.currentOut}</td></tr>`).join('');
+    <td>${r.min}–${r.max}</td><td>${r.hits}/${r.total}</td><td>${r.before}</td><td>${r.longestOut}</td><td>${r.meanOut}</td><td>${r.stdOut}</td><td>${r.currentOut}</td><td>${r.score}</td></tr>`).join('');
   box.innerHTML = best.map((b) => `<div style="font:12px sans-serif;margin:8px 0 2px">Khoảng tốt nhất${best.length > 1 ? ` — ${b.name}` : ''}</div>
     <table border="1" cellpadding="3" style="border-collapse:collapse;font:12px sans-serif">
-      <tr><th>Khoảng</th><th>Trúng trong khoảng</th><th>Ra trước khoảng</th><th>Chuỗi ngoài dài nhất</th><th>TB chuỗi ngoài</th><th>Độ lệch chuẩn</th><th>Đang chờ</th></tr>
+      <tr><th>Khoảng</th><th>Trúng trong khoảng</th><th>Ra trước khoảng</th><th>Chuỗi ngoài dài nhất</th><th>TB chuỗi ngoài</th><th>Độ lệch chuẩn</th><th>Đang chờ</th><th>Điểm xếp hạng</th></tr>
       ${rows(b)}
     </table>`).join('');
 }
