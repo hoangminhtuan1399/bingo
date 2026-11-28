@@ -13,115 +13,74 @@ function getBuy(cost, baseBet, count = 1) {
   return Math.max(baseBet, units * BET_UNIT);
 }
 
-// Chiến thuật A: sau mỗi hoa, trong windowSize kì tiếp theo cược các hoa có số kì chưa về < threshold
-function createWindowPlanner({ windowSize, threshold, unseen }) {
-  const lastSeen = { 1: null, 2: null, 3: null, 4: null, 5: null, 6: null };
-  let windowLeft = 0;
+// Hoa trong Value (trống = cả 6 hoa) tính chung thành 1 chuỗi count. Count = số kì kể từ lần hoa trước (kì ngay sau hoa = 1).
+// Mỗi lần hoa xuất hiện: tính lại best range trên toàn bộ lịch sử tới lúc đó, lấy hạng 1 của 3 tiêu chí
+// (Đang chờ / dài nhất, Điểm xếp hạng, Chờ/Dài nhất × Điểm xếp hạng), giao 3 khoảng. Có tập số chung [a, b] thì
+// cược các hoa trong Value ở các kì i+a … i+b (i = kì vừa ra hoa); không có tập chung thì bỏ qua, chờ hoa tiếp theo.
+// Quá b mà chưa ra hoa thì dừng cược, chờ hoa tiếp theo.
+function createRangePlanner({ values, width, maxRange, minHits, criteria }) {
+  const counts = [];
+  let lastHit = -1;
+  let active = null; // { min, max }: khoảng chung đang áp dụng cho đến hoa tiếp theo
+  const history = []; // mỗi lần hoa xuất hiện: kết quả tính lại best range
+
+  // Hạng 1 theo một tiêu chí (giảm dần), hòa thì xét điểm xếp hạng, giống bảng best range ở trang index
+  const topBy = (list, key) => list.reduce((best, r) => (r[key] - best[key] || r.score - best.score) > 0 ? r : best);
+
   return {
-    // Trả về { hoa: số kì chưa về } cho các hoa cần cược ở kì index
+    // Trả về { hoa: count } cho các hoa cần cược ở kì index
     targets(index) {
       const targets = {};
-      if (windowLeft <= 0) return targets;
-      HOAS.forEach((h) => {
-        // Số kì đã qua mà hoa chưa về, tính trước kì đang đặt
-        const gap = lastSeen[h] === null ? (unseen === 'skip' ? Infinity : index) : index - lastSeen[h] - 1;
-        if (gap < threshold) targets[h] = gap;
-      });
-      windowLeft--;
+      if (!active) return targets;
+      const gap = index - lastHit;
+      if (gap >= active.min && gap <= active.max) values.forEach((h) => { targets[h] = gap; });
       return targets;
     },
     update(index, hoa) {
-      if (hoa === null) return;
-      lastSeen[hoa] = index;
-      windowLeft = windowSize;
-    }
-  };
-}
-
-// Chiến thuật B: hoa ra sau >= minGap kì hoa chung => cược hoa đó trong `rounds` kì hoa tiếp theo.
-// Chỉ cược khi chưa quá windowSize kì kể từ hoa gần nhất, quá thì dừng chờ hoa tiếp theo (vẫn tính là 1 kì hoa)
-function createPlanPlanner({ windowSize, minGap, rounds }) {
-  const plans = new Map(); // hoa => số kì hoa còn lại
-  let lastTriple = null;
-  return {
-    targets(index) {
-      const targets = {};
-      if (lastTriple === null || index - lastTriple > windowSize) return targets;
-      plans.forEach((remaining, h) => { targets[h] = index - lastTriple; });
-      return targets;
-    },
-    update(index, hoa) {
-      if (hoa === null) return;
-      plans.forEach((remaining, h) => {
-        if (remaining <= 1) plans.delete(h);
-        else plans.set(h, remaining - 1);
-      });
-      // Hoa đầu tiên trong dữ liệu: chưa biết hoa trước, chỉ tính khi chắc chắn đã >= minGap kì
-      const gap = lastTriple === null ? index + 1 : index - lastTriple;
-      if (gap >= minGap) plans.set(hoa, rounds);
-      lastTriple = index;
-    }
-  };
-}
-
-// "2,3,4" hoặc "2-4" => [2, 3, 4]; kì hoa = kì 0 nên bỏ qua giá trị < 1
-function parseOffsets(text) {
-  const offsets = [];
-  text.split(/[,;\s]+/).filter(Boolean).forEach((part) => {
-    const m = part.match(/^(\d+)(?:-(\d+))?$/);
-    if (!m) return;
-    const to = m[2] !== undefined ? parseInt(m[2]) : parseInt(m[1]);
-    for (let o = Math.max(1, parseInt(m[1])); o <= to; o++) if (!offsets.includes(o)) offsets.push(o);
-  });
-  return offsets;
-}
-
-// Chiến thuật C: hoa X ra ở kì i => tạo 1 đợt thử, cược X ở các kì i + offset (offset cấu hình riêng từng hoa).
-// X ra lại khi đợt thử còn chạy (về sớm) => tạo thêm đợt mới, đợt cũ giữ nguyên
-function createTrialPlanner({ trialOffsets, overlap }) {
-  const trials = { 1: [], 2: [], 3: [], 4: [], 5: [], 6: [] }; // hoa => [kì bắt đầu đợt thử]
-  const maxOffset = (h) => Math.max(0, ...trialOffsets[h]);
-  let counts = {};
-  const stats = { created: 0, early: 0 };
-  return {
-    // Trả về { hoa: số đợt thử đang cược kì index }
-    targets(index) {
-      counts = {};
-      HOAS.forEach((h) => {
-        const n = trials[h].filter((start) => trialOffsets[h].includes(index - start)).length;
-        if (n) counts[h] = n;
-      });
-      return counts;
-    },
-    multiplier(h) {
-      return overlap === 'stack' ? counts[h] : 1;
-    },
-    update(index, hoa) {
-      if (hoa !== null && trialOffsets[hoa].length) {
-        // Còn đợt thử chưa cược hết => về sớm
-        if (trials[hoa].length) stats.early++;
-        trials[hoa].push(index);
-        stats.created++;
+      if (hoa === null || !values.includes(hoa)) return;
+      counts.push(index - lastHit);
+      lastHit = index;
+      active = null;
+      const entry = { index, hoa, hits: counts.length, ranges: null, common: null, note: '' };
+      history.push(entry);
+      if (counts.length < minHits) {
+        entry.note = `Chưa đủ lịch sử (${counts.length}/${minHits} hoa)`;
+        return;
       }
-      // Bỏ các đợt đã cược hết
-      HOAS.forEach((h) => { trials[h] = trials[h].filter((start) => start + maxOffset(h) > index); });
+      const list = rankRanges(counts, width, maxRange);
+      if (!list.length) {
+        entry.note = 'Không có khoảng phù hợp';
+        return;
+      }
+      const picks = { ratio: topBy(list, 'waitRatio'), score: topBy(list, 'score'), combo: topBy(list, 'waitScore') };
+      entry.ranges = Object.fromEntries(Object.entries(picks).map(([k, r]) => [k, { min: r.min, max: r.max }]));
+      // Chỉ giao các khoảng của tiêu chí được tick
+      const chosen = criteria.map((k) => picks[k]);
+      const min = Math.max(...chosen.map((r) => r.min));
+      const max = Math.min(...chosen.map((r) => r.max));
+      if (min > max) {
+        entry.note = 'Không có tập số chung, bỏ qua';
+        return;
+      }
+      entry.common = { min, max };
+      active = entry.common;
     },
-    stats() {
-      return stats;
+    history() {
+      return history;
     }
   };
 }
 
-function createPlanner(settings) {
-  if (settings.strategy === 'plan') return createPlanPlanner(settings);
-  if (settings.strategy === 'trial') return createTrialPlanner(settings);
-  return createWindowPlanner(settings);
+// "1 2 3" hoặc "1,2" => [1, 2, 3]; chỉ nhận hoa 1-6, trống/không hợp lệ = cả 6 hoa
+function parseValues(text) {
+  const values = [...new Set(text.split(/[\s,;]+/).map(Number).filter((n) => HOAS.includes(n)))];
+  return values.length ? values : [...HOAS];
 }
 
 function simulate(draws, settings) {
   let { capital } = settings;
   const { mode, baseBet, selectedHoas, stopLoss, sharedCost } = settings;
-  const planner = createPlanner(settings);
+  const planner = createRangePlanner(settings);
   // Cost chung: tất cả các hoa dùng chung cost[0]
   const cost = { 0: 0, 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };
   const costKey = (h) => (sharedCost ? 0 : h);
@@ -198,54 +157,78 @@ function simulate(draws, settings) {
     planner.update(index, hoa);
   });
 
-  const trialStats = planner.stats ? planner.stats() : null;
-  return { rows, wins, stopLosses, maxBet, maxTotal, minCapital, bustIndex, trialStats, finalCost: { ...cost } };
+  const history = planner.history();
+  return { rows, wins, stopLosses, maxBet, maxTotal, minCapital, bustIndex, history, finalCost: { ...cost } };
 }
 
 function readSettings() {
+  const num = (id) => parseInt(document.getElementById(id).value);
+  const values = parseValues(document.getElementById('value').value);
   return {
-    strategy: document.getElementById('strategy').value,
-    capital: parseInt(document.getElementById('capital').value) || 0,
-    minGap: parseInt(document.getElementById('min-gap').value) || 90,
-    rounds: parseInt(document.getElementById('rounds').value) || 3,
-    windowSize: parseInt(document.getElementById('window').value) || 36,
-    threshold: parseInt(document.getElementById('threshold').value) || 216,
-    unseen: document.getElementById('unseen').value,
-    trialOffsets: Object.fromEntries([...document.querySelectorAll('input[name="trial-offsets"]')]
-      .map((el) => [parseInt(el.dataset.hoa), parseOffsets(el.value)])),
-    overlap: document.getElementById('overlap').value,
+    capital: num('capital') || 0,
+    values,
+    selectedHoas: values,
+    width: num('range'),
+    maxRange: num('max-range'),
+    minHits: num('min-hits') || 0,
+    criteria: [...document.querySelectorAll('input[name="criteria"]:checked')].map((el) => el.value),
     mode: document.getElementById('mode').value,
     sharedCost: document.getElementById('cost-type').value === 'shared',
-    stopLoss: parseInt(document.getElementById('stop-loss').value) || 0,
-    selectedHoas: [...document.querySelectorAll('input[name="hoa"]:checked')].map((el) => parseInt(el.value)),
+    stopLoss: num('stop-loss') || 0,
     // Làm tròn lên bội số BET_UNIT, tối thiểu 1 BET_UNIT
-    baseBet: Math.max(1, Math.ceil((parseInt(document.getElementById('base-bet').value) || 0) / BET_UNIT)) * BET_UNIT
+    baseBet: Math.max(1, Math.ceil((num('base-bet') || 0) / BET_UNIT)) * BET_UNIT
   };
 }
 
-function toggleStrategyInputs() {
-  const strategy = document.getElementById('strategy').value;
-  document.querySelectorAll('.controls [class*="only-"]').forEach((el) => {
-    el.hidden = !el.classList.contains(`only-${strategy}`);
-  });
-}
-
-async function runStrategy() {
+// Chạy một thao tác fetch với trạng thái loading: khóa mọi nút fetch, nút được bấm hiện "Đang tải…" đến khi xong (kể cả khi lỗi)
+async function withLoading(btn, task) {
   const status = document.getElementById('status');
-  status.textContent = 'Đang tải dữ liệu...';
+  const buttons = document.querySelectorAll('button[data-fetch]');
+  const label = btn.textContent;
+  buttons.forEach((b) => { b.disabled = true; });
+  btn.textContent = 'Đang tải…';
   try {
-    const online = document.getElementById('source').value === 'online';
-    const res = online ? await fetch(fetchUrl, fetchOptions) : await fetch(fetchOffUrl);
-    const json = await res.json();
-    const draws = json.gbingoDraws;
-    const settings = readSettings();
-    simulation = { settings, draws, ...simulate(draws, settings) };
-    status.textContent = `${draws.length} kì, từ ${formatDate(draws[0].drawAt)} đến ${formatDate(draws[draws.length - 1].drawAt)}`;
-    renderAll();
+    await task();
   } catch (e) {
     console.error(e);
     status.textContent = `Lỗi: ${e.message}`;
+  } finally {
+    btn.textContent = label;
+    buttons.forEach((b) => { b.disabled = false; });
   }
+}
+
+function runStrategy(source, btn) {
+  return withLoading(btn, async () => {
+    const status = document.getElementById('status');
+    const settings = readSettings();
+    if (!(settings.width > 0)) {
+      status.textContent = 'Nhập Range (độ rộng khoảng) trước khi chạy';
+      return;
+    }
+    if (!settings.criteria.length) {
+      status.textContent = 'Tick ít nhất 1 tiêu chí range';
+      return;
+    }
+    status.textContent = 'Đang tải dữ liệu...';
+    const res = source === 'online' ? await fetch(fetchUrl, fetchOptions) : await fetch(fetchOffUrl);
+    const json = await res.json();
+    const draws = json.gbingoDraws;
+    status.textContent = 'Đang tính...';
+    // Nhường trình duyệt vẽ trạng thái trước khi tính (chạy mô phỏng có thể mất vài giây)
+    await new Promise((resolve) => setTimeout(resolve));
+    simulation = { settings, draws, ...simulate(draws, settings) };
+    status.textContent = `${draws.length} kì, từ ${formatDate(draws[0].drawAt)} đến ${formatDate(draws[draws.length - 1].drawAt)}`;
+    renderAll();
+  });
+}
+
+function runSync(btn) {
+  return withLoading(btn, async () => {
+    const status = document.getElementById('status');
+    status.textContent = 'Đang sync...';
+    status.textContent = `Sync: ${JSON.stringify(await syncOnline())}`;
+  });
 }
 
 function formatMoney(value) {
@@ -268,11 +251,12 @@ function renderAll() {
   renderChart();
   renderMaxTable();
   renderWinTable();
+  renderHistory();
   renderDetail();
 }
 
 function renderSummary() {
-  const { settings, rows, wins, stopLosses, maxTotal, minCapital, bustIndex, trialStats } = simulation;
+  const { settings, rows, wins, stopLosses, maxTotal, minCapital, bustIndex, history } = simulation;
   const stopLossTotal = stopLosses.reduce((sum, s) => sum + s.cost, 0);
   const last = rows[rows.length - 1];
   const profit = last.capital - settings.capital;
@@ -289,7 +273,7 @@ function renderSummary() {
     ['Tổng lớn nhất 1 kì', formatMoney(maxTotal.total), ''],
     ['Cháy vốn', bustIndex === null ? 'Không' : `Kì #${bustIndex} (${formatDate(rows[bustIndex].drawAt)})`, bustIndex === null ? '' : 'neg']
   ];
-  if (trialStats) tiles.push(['Số đợt thử (về sớm)', `${trialStats.created} (${trialStats.early})`, '']);
+  tiles.push(['Lần tính best range (có tập chung)', `${history.length} (${history.filter((h) => h.common).length})`, '']);
   document.getElementById('summary').innerHTML = tiles.map(([label, value, cls]) =>
     `<div class="tile"><div class="tile-label">${label}</div><div class="tile-value ${cls}">${value}</div></div>`
   ).join('');
@@ -322,6 +306,23 @@ function renderWinTable() {
     <td class="${signClass(w.benefit)}">${formatMoney(w.benefit)}</td></tr>`).join('');
   document.getElementById('win-table').innerHTML =
     '<table><thead><tr><th>Kì</th><th>Thời gian</th><th>Kết quả</th><th>Hoa</th><th>Cost</th><th>Cược</th><th>Trúng</th><th>Benefit</th></tr></thead>' +
+    `<tbody>${body}</tbody></table>`;
+}
+
+function renderHistory() {
+  const { history } = simulation;
+  const el = document.getElementById('history-table');
+  if (!history.length) {
+    el.innerHTML = '<p class="muted">Chưa có lần hoa nào trong Value</p>';
+    return;
+  }
+  const fmt = (r) => (r ? `${r.min}–${r.max}` : '');
+  const body = history.slice().reverse().map((h) => `<tr class="${h.common ? 'hoa-row' : ''}">
+    <td>#${h.index}</td><td>${formatDate(simulation.rows[h.index].drawAt)}</td><td>Hoa ${h.hoa}</td><td>${h.hits}</td>
+    <td>${h.ranges ? fmt(h.ranges.ratio) : ''}</td><td>${h.ranges ? fmt(h.ranges.score) : ''}</td><td>${h.ranges ? fmt(h.ranges.combo) : ''}</td>
+    <td>${h.common ? `<b>${fmt(h.common)}</b>` : `<span class="muted">${h.note}</span>`}</td></tr>`).join('');
+  el.innerHTML =
+    '<table><thead><tr><th>Kì</th><th>Thời gian</th><th>Hoa</th><th>Số hoa</th><th>Đang chờ / dài nhất</th><th>Điểm xếp hạng</th><th>Chờ/Dài × Điểm</th><th>Tập số chung</th></tr></thead>' +
     `<tbody>${body}</tbody></table>`;
 }
 

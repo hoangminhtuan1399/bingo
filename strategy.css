@@ -34,11 +34,8 @@
 .strategy .controls > div { display: flex; flex-direction: column; gap: 2px; }
 .strategy .controls > div[hidden] { display: none; }
 .strategy .controls label, .strategy .field-label { font-size: 12px; color: var(--text-2); }
-.strategy .hoa-checks { display: flex; gap: 8px; }
-.strategy .hoa-checks label { font-size: 13px; color: var(--text); white-space: nowrap; }
-.strategy .range-inputs { display: flex; flex-wrap: wrap; gap: 8px; }
-.strategy .range-inputs label { font-size: 13px; color: var(--text); white-space: nowrap; }
-.strategy .range-inputs input { width: 110px; }
+.strategy .criteria-checks { display: flex; gap: 12px; }
+.strategy .criteria-checks label { font-size: 13px; color: var(--text); white-space: nowrap; }
 .strategy .controls button { margin-top: 16px; }
 .strategy .note { font-size: 13px; color: var(--text-2); max-width: 900px; }
 .strategy .muted { color: var(--muted); font-size: 11px; }
