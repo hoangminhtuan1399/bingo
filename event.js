@@ -175,15 +175,17 @@ function drawBestRanges(best) {
     { key: 'waitScore', label: 'Chờ/Dài nhất × Điểm × 10000', cell: (r) => r.waitScore }
   ];
   const sortKeys = best.map(() => 'score');
+  const sortDirs = best.map(() => -1); // -1: cao → thấp, 1: thấp → cao
 
   function render() {
     box.innerHTML = best.map((b, bi) => {
       const key = sortKeys[bi];
+      const dir = sortDirs[bi];
       // Sort trên bản sao để thứ tự gốc (hạng 1 theo điểm) dùng tô dải trên biểu đồ không bị đổi
-      const rows = [...b.list].sort((x, y) => y[key] - x[key] || y.score - x.score).slice(0, TOP);
-      const head = columns.map((c) => `<th data-s="${bi}" data-k="${c.key}" style="cursor:pointer">${c.label}${c.key === key ? ' ▼' : ''}</th>`).join('');
+      const rows = [...b.list].sort((x, y) => dir * (x[key] - y[key]) || y.score - x.score).slice(0, TOP);
+      const head = columns.map((c) => `<th data-s="${bi}" data-k="${c.key}" style="cursor:pointer">${c.label}${c.key === key ? (dir < 0 ? ' ▼' : ' ▲') : ''}</th>`).join('');
       const body = rows.map((r, i) => `<tr${i === 0 ? ' style="font-weight:bold"' : ''}>${columns.map((c) => `<td>${c.cell(r)}</td>`).join('')}</tr>`).join('');
-      return `<div style="font:12px sans-serif;margin:8px 0 2px">Top ${rows.length}/${b.list.length} khoảng${best.length > 1 ? ` — ${b.name}` : ''} (bấm tiêu đề cột để sort cao → thấp)</div>
+      return `<div style="font:12px sans-serif;margin:8px 0 2px">Top ${rows.length}/${b.list.length} khoảng${best.length > 1 ? ` — ${b.name}` : ''} (bấm tiêu đề cột để sort cao → thấp, bấm lại để đảo chiều)</div>
         <table border="1" cellpadding="3" style="border-collapse:collapse;font:12px sans-serif"><tr>${head}</tr>${body}</table>`;
     }).join('');
   }
@@ -191,7 +193,13 @@ function drawBestRanges(best) {
   box.onclick = (e) => {
     const th = e.target.closest('th[data-k]');
     if (!th) return;
-    sortKeys[+th.dataset.s] = th.dataset.k;
+    const bi = +th.dataset.s;
+    if (sortKeys[bi] === th.dataset.k) {
+      sortDirs[bi] = -sortDirs[bi]; // bấm lại cùng cột → đảo chiều
+    } else {
+      sortKeys[bi] = th.dataset.k;
+      sortDirs[bi] = -1; // cột mới luôn bắt đầu từ cao → thấp
+    }
     render();
   };
   render();
