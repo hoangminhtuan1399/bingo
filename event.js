@@ -1,7 +1,7 @@
 function handleGetOfflineTotal() {
   const arr = getValues();
 
-  fetch(fetchOffUrl).then(res => res.json()).then(json => {
+  return fetch(fetchOffUrl).then(res => res.json()).then(json => {
     const counts = {
       newest: json.gbingoDraws[json.gbingoDraws.length - 1],
       ...countTotal(arr, json.gbingoDraws)
@@ -14,7 +14,7 @@ function handleGetOfflineTotal() {
 function handleGetOfflineTriple() {
   const arr = getValues();
 
-  fetch(fetchOffUrl).then(res => res.json()).then(json => {
+  return fetch(fetchOffUrl).then(res => res.json()).then(json => {
     const counts = {
       newest: json.gbingoDraws[json.gbingoDraws.length - 1],
       ...countTriple(arr, json.gbingoDraws)
@@ -51,7 +51,7 @@ async function handleSyncOnline() {
 
 function handleGetOnlineTotal() {
   const arr = getValues();
-  fetch(fetchUrl, fetchOptions).then(res => res.json()).then(json => {
+  return fetch(fetchUrl, fetchOptions).then(res => res.json()).then(json => {
     const counts = {
       newest: json.gbingoDraws[json.gbingoDraws.length - 1],
       ...countTotal(arr, json.gbingoDraws)
@@ -63,7 +63,7 @@ function handleGetOnlineTotal() {
 
 async function handleGetOnlineTriple() {
   const arr = getValues();
-  fetch(fetchUrl, fetchOptions).then(res => res.json()).then(json => {
+  return fetch(fetchUrl, fetchOptions).then(res => res.json()).then(json => {
     const counts = {
       newest: json.gbingoDraws[json.gbingoDraws.length - 1],
       ...countTriple(arr, json.gbingoDraws)
@@ -74,8 +74,8 @@ async function handleGetOnlineTriple() {
 }
 
 function handleGetOnlineIndexStatistic() {
-  fetch(fetchUrl, fetchOptions).then(res => {
-    res.json().then(res => {
+  return fetch(fetchUrl, fetchOptions).then(res => {
+    return res.json().then(res => {
       const results = res.gbingoDraws;
       const arr = getValues();
       const counts = {
@@ -86,6 +86,25 @@ function handleGetOnlineIndexStatistic() {
       displayResult(counts);
     });
   });
+}
+
+// Chạy handler fetch với trạng thái loading: khóa mọi nút fetch, nút được bấm hiện "Đang tải…" đến khi xong (kể cả khi lỗi)
+async function runWithLoading(btn, handler) {
+  const buttons = document.querySelectorAll('button[data-fetch]');
+  const label = btn.textContent;
+  buttons.forEach((b) => { b.disabled = true; });
+  btn.textContent = 'Đang tải…';
+  btn.setAttribute('aria-busy', 'true');
+  try {
+    await handler();
+  } catch (e) {
+    console.error(e);
+    displayResult({ error: e.message });
+  } finally {
+    btn.textContent = label;
+    btn.removeAttribute('aria-busy');
+    buttons.forEach((b) => { b.disabled = false; });
+  }
 }
 
 function getValues() {

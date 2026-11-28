@@ -30,25 +30,25 @@
                     <input type="text" id="max-range" />
                 </div>
                 <div>
-                    <button onclick="handleGetOnlineIndexStatistic()">Get onl index</button>
+                    <button data-fetch onclick="runWithLoading(this, handleGetOnlineIndexStatistic)">Get onl index</button>
                 </div>
                 <div>
-                    <button onclick="handleGetOnlineTotal()">Get onl total</button>
+                    <button data-fetch onclick="runWithLoading(this, handleGetOnlineTotal)">Get onl total</button>
                 </div>
                 <div>
-                    <button onclick="handleGetOnlineTriple()">Get onl triple</button>
+                    <button data-fetch onclick="runWithLoading(this, handleGetOnlineTriple)">Get onl triple</button>
                 </div>
                 <div>
-                    <button onclick="handleSyncOnline()">Sync onl → DB</button>
+                    <button data-fetch onclick="runWithLoading(this, handleSyncOnline)">Sync onl → DB</button>
                 </div>
                 <div>
                     <button id="subscribe-btn" onclick="handleToggleSubscribe()">Subscribe</button>
                 </div>
                 <div>
-                    <button onclick="handleGetOfflineTotal()">Get off total</button>
+                    <button data-fetch onclick="runWithLoading(this, handleGetOfflineTotal)">Get off total</button>
                 </div>
                 <div>
-                    <button onclick="handleGetOfflineTriple()">Get off triple</button>
+                    <button data-fetch onclick="runWithLoading(this, handleGetOfflineTriple)">Get off triple</button>
                 </div>
             </div>
         </div>
