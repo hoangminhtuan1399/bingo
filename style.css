@@ -7,3 +7,14 @@ body {
     flex-wrap: wrap;
     gap: 0.5rem;
 }
+
+/* Bảng danh sách lần trúng: không viền ô, nhãn cột căn trái, cột thoáng, mỗi hàng có đường kẻ ngang (không ảnh hưởng bảng phân tích lồng bên trong) */
+.hit-table > tbody > tr > th {
+    text-align: left;
+}
+
+.hit-table > tbody > tr > th,
+.hit-table > tbody > tr > td {
+    padding: 5px 24px 5px 0;
+    border-bottom: 1px solid #ddd;
+}

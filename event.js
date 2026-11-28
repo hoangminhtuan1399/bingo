@@ -27,22 +27,7 @@ function handleGetOfflineTriple() {
 // Lấy kết quả online (gọi từ máy người dùng vì Vietlott chặn IP ngoài VN) rồi gửi backend thêm kì mới vào DB
 async function handleSyncOnline() {
   try {
-    const json = await (await fetch(fetchUrl, fetchOptions)).json();
-    const body = JSON.stringify({ gbingoDraws: json.gbingoDraws });
-    const post = (token) => fetch(syncUrl, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...(token && { 'X-Sync-Token': token }) },
-      body
-    });
-    let token = localStorage.getItem('syncToken') || '';
-    let res = await post(token);
-    if (res.status === 401) {
-      // Backend yêu cầu SYNC_TOKEN: hỏi một lần rồi nhớ trong trình duyệt
-      token = prompt('Sync token:') || '';
-      res = await post(token);
-      if (res.ok) localStorage.setItem('syncToken', token);
-    }
-    displayResult(await res.json());
+    displayResult(await syncOnline());
   } catch (e) {
     console.error(e);
     displayResult({ error: e.message });
@@ -119,69 +104,32 @@ function displayResult(result) {
   element.innerHTML = JSON.stringify(result, null, 2);
   drawChart(result, best);
   drawBestRanges(best);
+  drawHitList(result);
 }
 
-// Tìm khoảng [min, min+range-1] (range = ô Range) mà các lần trúng có count trong khoảng phân bố đều nhất:
-// chuỗi liên tiếp các lần trúng có count NGOÀI khoảng càng ngắn càng tốt.
-// Điểm xếp hạng = (hits / total) / (1 + TB chuỗi ngoài): tỉ lệ trúng cao, chuỗi ngoài thấp → điểm cao (0..1).
-// Xếp hạng mặc định: điểm ↓, độ lệch chuẩn các chuỗi ngoài ↑, chuỗi ngoài dài nhất ↑. Trả về toàn bộ khoảng; bảng chỉ hiện top 10 và cho sort theo từng cột. Min quét từ 1; khoảng có max > Max Range thì bỏ (trống = không giới hạn, quét đến count lớn nhất).
-// Chuỗi ngoài chỉ tính các lần trúng có count > max; count < min (ra trước khi tới khoảng) bị bỏ qua, không ngắt chuỗi.
+function readRangeInputs() {
+  return {
+    width: parseInt(document.querySelector('#range').value),
+    maxRange: parseInt(document.querySelector('#max-range').value)
+  };
+}
+
+// Các lần trúng (có kết quả) của một chuỗi, theo thứ tự thời gian
+const hitsOf = (s) => s.points.filter((p) => p.winningResult !== undefined);
+
 function findBestRanges(result) {
-  const width = parseInt(document.querySelector('#range').value);
+  const { width, maxRange } = readRangeInputs();
   if (!(width > 0)) return null;
   const series = extractSeries(result).filter((s) => s.points.length);
   if (!series.length) return null;
-  const maxRangeInput = parseInt(document.querySelector('#max-range').value);
-
-  const best = series.map((s) => {
-    // Bỏ điểm cuối chưa ra kết quả (đang chạy)
-    const counts = s.points.filter((p) => p.winningResult !== undefined).map((p) => p.y);
-    // max = min + width - 1 không được vượt Max Range nhập vào
-    const maxMin = maxRangeInput > 0 ? maxRangeInput - width + 1 : Math.max(0, ...counts);
-    const list = [];
-    for (let min = 1; min <= maxMin; min++) {
-      const max = min + width - 1;
-      const streaks = []; // số lần trúng liên tiếp ngoài khoảng (count > max) giữa các lần trúng trong khoảng
-      let run = 0, hits = 0, before = 0;
-      counts.forEach((c) => {
-        if (c > max) run++; // chờ qua hết khoảng mà chưa ra → tính là ngoài khoảng
-        else if (c >= min) { streaks.push(run); run = 0; hits++; }
-        else before++; // ra trước khi tới khoảng (count < min): chưa kịp vào khoảng nên không tính, không ngắt chuỗi
-      });
-      if (!hits) continue;
-      const currentOut = run;
-      streaks.push(run);
-      const mean = streaks.reduce((a, b) => a + b, 0) / streaks.length;
-      const std = Math.sqrt(streaks.reduce((a, b) => a + (b - mean) ** 2, 0) / streaks.length);
-      const waitRatio = currentOut / Math.max(...streaks, 1);
-      const score = (hits / counts.length) / (1 + mean);
-      list.push({
-        min, max, hits, before, total: counts.length,
-        longestOut: Math.max(...streaks),
-        meanOut: +mean.toFixed(2),
-        stdOut: +std.toFixed(2),
-        currentOut,
-        waitRatio: +waitRatio.toFixed(3),
-        score: +score.toFixed(4),
-        waitScore: +(waitRatio * score * 10000).toFixed(2) // Đang chờ / Dài nhất × Điểm xếp hạng × 10000 (tính từ giá trị chưa làm tròn)
-      });
-    }
-    list.sort((a, b) => b.score - a.score || a.stdOut - b.stdOut || a.longestOut - b.longestOut);
-    return { name: s.name, list };
-  });
+  const best = series.map((s) => ({ name: s.name, list: rankRanges(hitsOf(s).map((p) => p.y), width, maxRange) }));
   return best.some((b) => b.list.length) ? best : null;
 }
 
-function drawBestRanges(best) {
-  const box = document.querySelector('#best-ranges');
-  if (!box) return;
-  if (!best) {
-    box.innerHTML = '';
-    box.onclick = null;
-    return;
-  }
+// Vẽ bảng top 10 khoảng, bấm tiêu đề cột để sort (lần đầu cao → thấp, bấm lại đảo chiều).
+// lists: [{ name, list }]; extra (tuỳ chọn): cột thêm cuối bảng { label, cell(row) }, không sort được.
+function renderBestTables(container, lists, extra) {
   const TOP = 10;
-  // Cột có thể sort (cao → thấp); mặc định theo điểm xếp hạng
   const columns = [
     { key: 'min', label: 'Khoảng', cell: (r) => `${r.min}–${r.max}` },
     { key: 'hits', label: 'Trúng trong khoảng', cell: (r) => `${r.hits}/${r.total}` },
@@ -193,25 +141,29 @@ function drawBestRanges(best) {
     { key: 'score', label: 'Điểm xếp hạng', cell: (r) => r.score },
     { key: 'waitScore', label: 'Chờ/Dài nhất × Điểm × 10000', cell: (r) => r.waitScore }
   ];
-  const sortKeys = best.map(() => 'score');
-  const sortDirs = best.map(() => -1); // -1: cao → thấp, 1: thấp → cao
+  if (extra) columns.push({ key: null, label: extra.label, cell: extra.cell });
+  const sortKeys = lists.map(() => 'score');
+  const sortDirs = lists.map(() => -1); // -1: cao → thấp, 1: thấp → cao
 
   function render() {
-    box.innerHTML = best.map((b, bi) => {
+    container.innerHTML = lists.map((b, bi) => {
       const key = sortKeys[bi];
       const dir = sortDirs[bi];
       // Sort trên bản sao để thứ tự gốc (hạng 1 theo điểm) dùng tô dải trên biểu đồ không bị đổi
       const rows = [...b.list].sort((x, y) => dir * (x[key] - y[key]) || y.score - x.score).slice(0, TOP);
-      const head = columns.map((c) => `<th data-s="${bi}" data-k="${c.key}" style="cursor:pointer">${c.label}${c.key === key ? (dir < 0 ? ' ▼' : ' ▲') : ''}</th>`).join('');
+      const head = columns.map((c) => c.key
+        ? `<th data-s="${bi}" data-k="${c.key}" style="cursor:pointer">${c.label}${c.key === key ? (dir < 0 ? ' ▼' : ' ▲') : ''}</th>`
+        : `<th>${c.label}</th>`).join('');
       const body = rows.map((r, i) => `<tr${i === 0 ? ' style="font-weight:bold"' : ''}>${columns.map((c) => `<td>${c.cell(r)}</td>`).join('')}</tr>`).join('');
-      return `<div style="font:12px sans-serif;margin:8px 0 2px">Top ${rows.length}/${b.list.length} khoảng${best.length > 1 ? ` — ${b.name}` : ''} (bấm tiêu đề cột để sort cao → thấp, bấm lại để đảo chiều)</div>
+      return `<div style="font:12px sans-serif;margin:8px 0 2px">Top ${rows.length}/${b.list.length} khoảng${lists.length > 1 ? ` — ${b.name}` : ''} (bấm tiêu đề cột để sort cao → thấp, bấm lại để đảo chiều)</div>
         <table border="1" cellpadding="3" style="border-collapse:collapse;font:12px sans-serif"><tr>${head}</tr>${body}</table>`;
     }).join('');
   }
 
-  box.onclick = (e) => {
+  container.onclick = (e) => {
     const th = e.target.closest('th[data-k]');
     if (!th) return;
+    e.stopPropagation(); // không để sự kiện lọt ra danh sách lần trúng bên ngoài
     const bi = +th.dataset.s;
     if (sortKeys[bi] === th.dataset.k) {
       sortDirs[bi] = -sortDirs[bi]; // bấm lại cùng cột → đảo chiều
@@ -224,11 +176,127 @@ function drawBestRanges(best) {
   render();
 }
 
+function drawBestRanges(best) {
+  const box = document.querySelector('#best-ranges');
+  if (!box) return;
+  if (!best) {
+    box.innerHTML = '';
+    box.onclick = null;
+    return;
+  }
+  renderBestTables(box, best);
+}
+
+// ---- Danh sách lần trúng + nút "Phân tích" ----
+// Phân tích một lần trúng: chạy lại bảng best range trên các lần trúng đứng trước nó (từ đầu đến kì ngay trước),
+// kèm cột đối chiếu count thực tế của lần trúng đó với từng khoảng.
+const HIT_PAGE = 50;
+let hitListState = null; // { series, shown: [số dòng đang hiện mỗi chuỗi], open: 'si:hi' | null }
+
+function drawHitList(result) {
+  const box = document.querySelector('#hit-list');
+  if (!box) return;
+  const series = extractSeries(result).filter((s) => hitsOf(s).length);
+  if (!series.length) {
+    hitListState = null;
+    box.innerHTML = '';
+    box.onclick = null;
+    return;
+  }
+  hitListState = { series, shown: series.map(() => HIT_PAGE), open: null };
+  renderHitList(box);
+  box.onclick = (e) => {
+    const more = e.target.closest('button[data-more]');
+    if (more) {
+      hitListState.shown[+more.dataset.more] += HIT_PAGE;
+      hitListState.open = null;
+      renderHitList(box);
+      return;
+    }
+    const btn = e.target.closest('button[data-a]');
+    if (btn) toggleAnalysis(box, btn);
+  };
+}
+
+function renderHitList(box) {
+  const { series, shown } = hitListState;
+  box.innerHTML = series.map((s, si) => {
+    const hits = hitsOf(s);
+    const latest = hits.map((p, hi) => ({ p, hi })).reverse().slice(0, shown[si]);
+    const rows = latest.map(({ p, hi }) => `<tr><td>${hi + 1}</td><td>${p.winningResult}</td><td>${p.y}</td><td>${p.drawAt || ''}</td>
+      <td><button type="button" data-a="${si}:${hi}">Phân tích</button></td></tr>`).join('');
+    const more = hits.length > shown[si]
+      ? `<button type="button" data-more="${si}" style="margin-top:4px">Hiện thêm ${HIT_PAGE} (${shown[si]}/${hits.length})</button>` : '';
+    return `<div style="font:12px sans-serif;margin:8px 0 2px">Các lần trúng${series.length > 1 ? ` — ${s.name}` : ''}</div>
+      <table class="hit-table" cellpadding="3" style="border-collapse:collapse;font:12px sans-serif">
+        <tr><th>#</th><th>Kết quả</th><th>Count</th><th>Giờ quay</th><th></th></tr>${rows}
+      </table>${more}`;
+  }).join('');
+}
+
+function toggleAnalysis(box, btn) {
+  const state = hitListState;
+  const key = btn.dataset.a;
+  const row = btn.closest('tr');
+  // Chỉ mở một bảng tại một thời điểm: đóng bảng đang mở trước
+  box.querySelectorAll('tr.analysis').forEach((tr) => tr.remove());
+  box.querySelectorAll('button[data-a]').forEach((b) => { b.textContent = 'Phân tích'; });
+  if (state.open === key) {
+    state.open = null;
+    return;
+  }
+  state.open = key;
+  btn.textContent = 'Đóng';
+
+  const [si, hi] = key.split(':').map(Number);
+  const hit = hitsOf(state.series[si])[hi];
+  const cols = row.children.length;
+  const detail = document.createElement('tr');
+  detail.className = 'analysis';
+  const cell = document.createElement('td');
+  cell.colSpan = cols;
+  detail.appendChild(cell);
+  row.after(detail);
+
+  const { width, maxRange } = readRangeInputs();
+  if (!(width > 0)) {
+    cell.textContent = 'Nhập Range để phân tích.';
+    return;
+  }
+  const prior = hitsOf(state.series[si]).slice(0, hi).map((p) => p.y);
+  if (!prior.length) {
+    cell.textContent = 'Chưa có dữ liệu trước lần trúng này.';
+    return;
+  }
+  const list = rankRanges(prior, width, maxRange);
+  if (!list.length) {
+    cell.textContent = 'Không có khoảng phù hợp.';
+    return;
+  }
+  // Đối chiếu count thực tế của lần trúng này với từng khoảng
+  const verdict = (r) => (hit.y > r.max ? '✘ ngoài khoảng' : hit.y >= r.min ? '✔ trong khoảng' : '– ra trước khoảng');
+  const top = list[0];
+  const head = document.createElement('div');
+  head.style.cssText = 'font:12px sans-serif;margin:4px 0';
+  head.textContent = `Phân tích lần trúng #${hi + 1} (kết quả ${hit.winningResult}, count ${hit.y}) — dữ liệu ${prior.length} lần trúng trước đó. `
+    + `Khoảng hạng 1: ${top.min}–${top.max} → ${verdict(top)}.`;
+  const tables = document.createElement('div');
+  cell.append(head, tables);
+  renderBestTables(tables, [{ name: state.series[si].name, list }], { label: `Count thực tế (${hit.y})`, cell: verdict });
+}
+
 // Biểu đồ mặc định ẩn, bấm nút để bật/tắt (vẫn được vẽ sẵn khi ẩn)
 function handleToggleChart() {
   const box = document.querySelector('#chart');
   box.hidden = !box.hidden;
   document.querySelector('#chart-toggle').textContent = box.hidden ? 'Hiện biểu đồ' : 'Ẩn biểu đồ';
+}
+
+// Danh sách lần trúng mặc định ẩn, bấm nút để bật/tắt (vẫn được vẽ sẵn khi ẩn)
+function handleToggleHitList() {
+  const box = document.querySelector('#hit-list');
+  box.hidden = !box.hidden;
+  document.querySelector('#hit-list-toggle').textContent = box.hidden ? 'Hiện danh sách lần trúng' : 'Ẩn danh sách lần trúng';
 }
 
 // Lấy các chuỗi count (theo thứ tự thời gian, cũ → mới) từ kết quả countTotal/countTriple/countIndex

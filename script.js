@@ -289,3 +289,44 @@ var totalObject = {
     17: 40,
     18: 120
 };
+
+// Tìm khoảng [min, min+range-1] (range = ô Range) mà các lần trúng có count trong khoảng phân bố đều nhất:
+// chuỗi liên tiếp các lần trúng có count NGOÀI khoảng càng ngắn càng tốt.
+// Điểm xếp hạng = (hits / total) / (1 + TB chuỗi ngoài): tỉ lệ trúng cao, chuỗi ngoài thấp → điểm cao (0..1).
+// Xếp hạng mặc định: điểm ↓, độ lệch chuẩn các chuỗi ngoài ↑, chuỗi ngoài dài nhất ↑. Trả về toàn bộ khoảng; bảng chỉ hiện top 10 và cho sort theo từng cột.
+// Min quét từ 1; khoảng có max > Max Range thì bỏ (trống = không giới hạn, quét đến count lớn nhất).
+// Chuỗi ngoài chỉ tính các lần trúng có count > max; count < min (ra trước khi tới khoảng) bị bỏ qua, không ngắt chuỗi.
+// counts: mảng count của các lần trúng theo thứ tự thời gian (cũ → mới), chưa gồm chuỗi đang chờ.
+function rankRanges(counts, width, maxRangeInput) {
+  const maxMin = maxRangeInput > 0 ? maxRangeInput - width + 1 : Math.max(0, ...counts);
+  const list = [];
+  for (let min = 1; min <= maxMin; min++) {
+    const max = min + width - 1;
+    const streaks = []; // số lần trúng liên tiếp ngoài khoảng (count > max) giữa các lần trúng trong khoảng
+    let run = 0, hits = 0, before = 0;
+    counts.forEach((c) => {
+      if (c > max) run++; // chờ qua hết khoảng mà chưa ra → tính là ngoài khoảng
+      else if (c >= min) { streaks.push(run); run = 0; hits++; }
+      else before++; // ra trước khi tới khoảng (count < min): chưa kịp vào khoảng nên không tính, không ngắt chuỗi
+    });
+    if (!hits) continue;
+    const currentOut = run;
+    streaks.push(run);
+    const mean = streaks.reduce((a, b) => a + b, 0) / streaks.length;
+    const std = Math.sqrt(streaks.reduce((a, b) => a + (b - mean) ** 2, 0) / streaks.length);
+    const waitRatio = currentOut / Math.max(...streaks, 1);
+    const score = (hits / counts.length) / (1 + mean);
+    list.push({
+      min, max, hits, before, total: counts.length,
+      longestOut: Math.max(...streaks),
+      meanOut: +mean.toFixed(2),
+      stdOut: +std.toFixed(2),
+      currentOut,
+      waitRatio: +waitRatio.toFixed(3),
+      score: +score.toFixed(4),
+      waitScore: +(waitRatio * score * 10000).toFixed(2) // Đang chờ / Dài nhất × Điểm xếp hạng × 10000 (tính từ giá trị chưa làm tròn)
+    });
+  }
+  list.sort((a, b) => b.score - a.score || a.stdOut - b.stdOut || a.longestOut - b.longestOut);
+  return list;
+}
