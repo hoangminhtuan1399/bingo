@@ -40,26 +40,35 @@ async function handleSyncOnline() {
 // Count lớn hơn trung bình lý thuyết của mục thì in đậm.
 const RECENT_LIMIT = 10;
 
-function renderRecentTable(title, label, rows) {
+// Giá trị nổi bật thì in đậm, còn lại màu xám để tạo tương phản
+const emphasis = (on) => (on ? 'font-weight:bold' : 'color:#888');
+
+function renderRecentTable(label, rows) {
   const head = Array.from({ length: RECENT_LIMIT }, (_, i) => `<th>${i === 0 ? 'Mới nhất' : i + 1}</th>`).join('');
   const body = rows.map((r) => {
     const cells = Array.from({ length: RECENT_LIMIT }, (_, i) => {
       const c = r.counts[i];
-      return c ? `<td title="${c.winningResult} - ${c.drawAt || ''}"${c.count > r.mean ? ' style="font-weight:bold"' : ''}>${c.count}</td>` : '<td></td>';
+      return c ? `<td title="${c.winningResult} - ${c.drawAt || ''}" style="${emphasis(c.count > r.mean)}">${c.count}</td>` : '<td></td>';
     }).join('');
-    return `<tr><th title="TB lý thuyết: ${+r.mean.toFixed(2)}">${r.key}</th><td>${r.waiting === null ? '' : r.waiting}</td>${cells}</tr>`;
+    const s = r.streak;
+    const last = s ? `<td title="min = ${s.min}, x = ${s.x.toFixed(4)}, y = ${s.y} → 1-(1-x)^(y+1)">${s.prob.toFixed(4)}</td>` : '<td></td>';
+    const waitingBold = r.waiting !== null && s && r.waiting < s.min;
+    // min/z: in đậm khi đang chờ < min, min <= z và min/z <= 0.6 × (1 - (1-x)^(y+1))
+    const ratio = s ? s.min / r.z : null;
+    const ratioBold = waitingBold && s.min <= r.z && ratio <= s.prob * 0.6;
+    const ratioCell = s ? `<td title="min = ${s.min}, z = ${r.z}" style="${emphasis(ratioBold)}">${ratio.toFixed(4)}</td>` : '<td></td>';
+    return `<tr><th title="TB lý thuyết: ${+r.mean.toFixed(2)}">${r.key}</th><td style="${emphasis(waitingBold)}">${r.waiting === null ? '' : r.waiting}</td>${cells}${last}${ratioCell}</tr>`;
   }).join('');
-  return `<div style="font:12px sans-serif;margin:8px 0 2px">${title} trong ${RECENT_LIMIT} lần xuất hiện gần đây (mới → cũ, in đậm = lớn hơn TB lý thuyết)</div>
-    <table class="hit-table" cellpadding="3" style="border-collapse:collapse;font:12px sans-serif"><tbody>
-      <tr><th>${label}</th><th>Đang chờ</th>${head}</tr>${body}</tbody></table>`;
+  return `<table class="hit-table" cellpadding="3" style="border-collapse:collapse;font:12px sans-serif;margin-top:8px"><tbody>
+      <tr><th>${label}</th><th>Đang chờ</th>${head}<th>1-(1-x)^(y+1)</th><th>min/z</th></tr>${body}</tbody></table>`;
 }
 
 async function handleRecent() {
   const results = await fetchDraws();
   document.querySelector('#recent-totals').innerHTML =
-    renderRecentTable('Count của từng tổng', 'Tổng', recentTotalCounts(results, RECENT_LIMIT))
-    + renderRecentTable('Count của từng hoa', 'Hoa', recentTripleCounts(results, RECENT_LIMIT))
-    + renderRecentTable('Count của từng đôi', 'Đôi', recentDoubleCounts(results, RECENT_LIMIT));
+    renderRecentTable('Tổng', recentTotalCounts(results, RECENT_LIMIT))
+    + renderRecentTable('Hoa', recentTripleCounts(results, RECENT_LIMIT))
+    + renderRecentTable('Đôi', recentDoubleCounts(results, RECENT_LIMIT));
 }
 
 // Chạy handler fetch với trạng thái loading: khóa mọi nút fetch, nút được bấm hiện "Đang tải…" đến khi xong (kể cả khi lỗi)
