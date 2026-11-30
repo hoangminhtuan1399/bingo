@@ -53,9 +53,9 @@ function renderRecentTable(label, rows) {
     const s = r.streak;
     const last = s ? `<td title="min = ${s.min}, x = ${s.x.toFixed(4)}, y = ${s.y} → 1-(1-x)^(y+1)">${s.prob.toFixed(4)}</td>` : '<td></td>';
     const waitingBold = r.waiting !== null && s && r.waiting < s.min;
-    // min/z: in đậm khi đang chờ < min, min <= z và min/z <= 0.6 × (1 - (1-x)^(y+1))
+    // min/z: in đậm khi đang chờ < min, min <= z và min/z <= hệ số × (1 - (1-x)^(y+1))
     const ratio = s ? s.min / r.z : null;
-    const ratioBold = waitingBold && s.min <= r.z && ratio <= s.prob * 0.6;
+    const ratioBold = waitingBold && s.min <= r.z && ratio <= s.prob * readMinFactor();
     const ratioCell = s ? `<td title="min = ${s.min}, z = ${r.z}" style="${emphasis(ratioBold)}">${ratio.toFixed(4)}</td>` : '<td></td>';
     return `<tr><th title="TB lý thuyết: ${+r.mean.toFixed(2)}">${r.key}</th><td style="${emphasis(waitingBold)}">${r.waiting === null ? '' : r.waiting}</td>${cells}${last}${ratioCell}</tr>`;
   }).join('');
@@ -63,13 +63,38 @@ function renderRecentTable(label, rows) {
       <tr><th>${label}</th><th>Đang chờ</th>${head}<th>1-(1-x)^(y+1)</th><th>min/z</th></tr>${body}</tbody></table>`;
 }
 
+// Hệ số nhân với 1-(1-x)^(y+1) trong điều kiện in đậm min/z (ô "Hệ số min/z", mặc định 0.6; ô trống/không hợp lệ → 0.6)
+function readMinFactor() {
+  const el = document.querySelector('#min-factor');
+  const v = el ? parseFloat(el.value) : NaN;
+  return Number.isNaN(v) ? 0.6 : v;
+}
+
+// Giữ dữ liệu các bảng Gần đây đã tải để đổi hệ số thì vẽ lại ngay, không phải tải lại
+let lastRecent = null;
+
+function drawRecent() {
+  if (!lastRecent) return;
+  document.querySelector('#recent-totals').innerHTML =
+    renderRecentTable('Tổng', lastRecent.totals)
+    + renderRecentTable('Hoa', lastRecent.triples)
+    + renderRecentTable('Đôi', lastRecent.doubles);
+}
+
 async function handleRecent() {
   const results = await fetchDraws();
-  document.querySelector('#recent-totals').innerHTML =
-    renderRecentTable('Tổng', recentTotalCounts(results, RECENT_LIMIT))
-    + renderRecentTable('Hoa', recentTripleCounts(results, RECENT_LIMIT))
-    + renderRecentTable('Đôi', recentDoubleCounts(results, RECENT_LIMIT));
+  lastRecent = {
+    totals: recentTotalCounts(results, RECENT_LIMIT),
+    triples: recentTripleCounts(results, RECENT_LIMIT),
+    doubles: recentDoubleCounts(results, RECENT_LIMIT)
+  };
+  drawRecent();
 }
+
+(function initMinFactor() {
+  const el = document.querySelector('#min-factor');
+  if (el) el.addEventListener('input', drawRecent);
+})();
 
 // Chạy handler fetch với trạng thái loading: khóa mọi nút fetch, nút được bấm hiện "Đang tải…" đến khi xong (kể cả khi lỗi)
 async function runWithLoading(btn, handler) {
