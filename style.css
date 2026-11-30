@@ -18,3 +18,32 @@ body {
     padding: 5px 24px 5px 0;
     border-bottom: 1px solid #ddd;
 }
+
+/* Divider: một mục riêng bên dưới hàng nút, mỗi ô một dòng kèm nút xóa */
+.divider-row {
+    margin-top: 8px;
+}
+
+.divider-row label {
+    display: block;
+}
+
+#add-divider {
+    margin-top: 4px;
+}
+
+#dividers {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.divider-item {
+    display: inline-flex;
+    gap: 2px;
+}
+
+.divider-input {
+    width: 60px;
+}
+

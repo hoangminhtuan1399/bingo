@@ -1,27 +1,29 @@
-function handleGetOfflineTotal() {
-  const arr = getValues();
-
-  return fetch(fetchOffUrl).then(res => res.json()).then(json => {
-    const counts = {
-      newest: json.gbingoDraws[json.gbingoDraws.length - 1],
-      ...countTotal(arr, json.gbingoDraws)
-    };
-    console.log(counts);
-    displayResult(counts);
-  });
+// Lấy kết quả theo nguồn đang chọn ở dropdown: online (API Vietlott, gọi từ máy người dùng) hoặc offline (backend DB)
+async function fetchDraws() {
+  const offline = document.querySelector('#source').value === 'offline';
+  const res = offline ? await fetchBackend(fetchOffUrl) : await fetch(fetchUrl, fetchOptions);
+  return (await res.json()).gbingoDraws;
 }
 
-function handleGetOfflineTriple() {
-  const arr = getValues();
+async function handleGetTotal() {
+  const results = await fetchDraws();
+  const counts = { newest: results[results.length - 1], ...countTotal(getValues(), results) };
+  console.log(counts);
+  displayResult(counts);
+}
 
-  return fetch(fetchOffUrl).then(res => res.json()).then(json => {
-    const counts = {
-      newest: json.gbingoDraws[json.gbingoDraws.length - 1],
-      ...countTriple(arr, json.gbingoDraws)
-    };
-    console.log(counts);
-    displayResult(counts);
-  });
+async function handleGetTriple() {
+  const results = await fetchDraws();
+  const counts = { newest: results[results.length - 1], ...countTriple(getValues(), results) };
+  console.log(counts);
+  displayResult(counts);
+}
+
+async function handleGetIndexStatistic() {
+  const results = await fetchDraws();
+  const counts = { newest: results[results.length - 1], ...countIndex(getValues(), results) };
+  console.log(counts);
+  displayResult(counts);
 }
 
 // Lấy kết quả online (gọi từ máy người dùng vì Vietlott chặn IP ngoài VN) rồi gửi backend thêm kì mới vào DB
@@ -34,43 +36,30 @@ async function handleSyncOnline() {
   }
 }
 
-function handleGetOnlineTotal() {
-  const arr = getValues();
-  return fetch(fetchUrl, fetchOptions).then(res => res.json()).then(json => {
-    const counts = {
-      newest: json.gbingoDraws[json.gbingoDraws.length - 1],
-      ...countTotal(arr, json.gbingoDraws)
-    };
-    console.log(counts);
-    displayResult(counts);
-  });
+// Các bảng "Gần đây" (tổng, hoa, đôi): mỗi hàng một mục, các cột là count của 10 lần xuất hiện gần nhất, mới → cũ.
+// Count lớn hơn trung bình lý thuyết của mục thì in đậm.
+const RECENT_LIMIT = 10;
+
+function renderRecentTable(title, label, rows) {
+  const head = Array.from({ length: RECENT_LIMIT }, (_, i) => `<th>${i === 0 ? 'Mới nhất' : i + 1}</th>`).join('');
+  const body = rows.map((r) => {
+    const cells = Array.from({ length: RECENT_LIMIT }, (_, i) => {
+      const c = r.counts[i];
+      return c ? `<td title="${c.winningResult} - ${c.drawAt || ''}"${c.count > r.mean ? ' style="font-weight:bold"' : ''}>${c.count}</td>` : '<td></td>';
+    }).join('');
+    return `<tr><th title="TB lý thuyết: ${+r.mean.toFixed(2)}">${r.key}</th><td>${r.waiting === null ? '' : r.waiting}</td>${cells}</tr>`;
+  }).join('');
+  return `<div style="font:12px sans-serif;margin:8px 0 2px">${title} trong ${RECENT_LIMIT} lần xuất hiện gần đây (mới → cũ, in đậm = lớn hơn TB lý thuyết)</div>
+    <table class="hit-table" cellpadding="3" style="border-collapse:collapse;font:12px sans-serif"><tbody>
+      <tr><th>${label}</th><th>Đang chờ</th>${head}</tr>${body}</tbody></table>`;
 }
 
-async function handleGetOnlineTriple() {
-  const arr = getValues();
-  return fetch(fetchUrl, fetchOptions).then(res => res.json()).then(json => {
-    const counts = {
-      newest: json.gbingoDraws[json.gbingoDraws.length - 1],
-      ...countTriple(arr, json.gbingoDraws)
-    };
-    console.log(counts);
-    displayResult(counts);
-  });
-}
-
-function handleGetOnlineIndexStatistic() {
-  return fetch(fetchUrl, fetchOptions).then(res => {
-    return res.json().then(res => {
-      const results = res.gbingoDraws;
-      const arr = getValues();
-      const counts = {
-        newest: results[results.length - 1],
-        ...countIndex(arr, results)
-      };
-      console.log(counts);
-      displayResult(counts);
-    });
-  });
+async function handleRecent() {
+  const results = await fetchDraws();
+  document.querySelector('#recent-totals').innerHTML =
+    renderRecentTable('Count của từng tổng', 'Tổng', recentTotalCounts(results, RECENT_LIMIT))
+    + renderRecentTable('Count của từng hoa', 'Hoa', recentTripleCounts(results, RECENT_LIMIT))
+    + renderRecentTable('Count của từng đôi', 'Đôi', recentDoubleCounts(results, RECENT_LIMIT));
 }
 
 // Chạy handler fetch với trạng thái loading: khóa mọi nút fetch, nút được bấm hiện "Đang tải…" đến khi xong (kể cả khi lỗi)
@@ -104,8 +93,70 @@ function displayResult(result) {
   element.innerHTML = JSON.stringify(result, null, 2);
   drawChart(result, best);
   drawBestRanges(best);
+  lastResult = result;
+  drawDividerStats(result);
   drawHitList(result);
 }
+
+// Tỉ lệ các lần trúng rơi vào từng khoảng giữa các divider: ≤ d1, (d1, d2], …, > dn
+// (mỗi chuỗi một dòng, thêm dòng gộp nếu có nhiều chuỗi). Cần ít nhất một divider hợp lệ.
+let lastResult = null;
+
+function readDividers() {
+  const values = [...document.querySelectorAll('.divider-input')].map((el) => parseFloat(el.value)).filter((v) => !Number.isNaN(v));
+  return [...new Set(values)].sort((x, y) => x - y);
+}
+
+function drawDividerStats(result) {
+  const box = document.querySelector('#divider-stats');
+  if (!box) return;
+  const dividers = readDividers();
+  const series = result
+    ? extractSeries(result).map((s) => ({ name: s.name, counts: hitsOf(s).map((p) => p.y) })).filter((s) => s.counts.length)
+    : [];
+  if (!dividers.length || !series.length) {
+    box.innerHTML = '';
+    return;
+  }
+  if (series.length > 1) series.push({ name: 'tất cả', counts: series.flatMap((s) => s.counts) });
+  const labels = dividers.map((d, i) => (i === 0 ? `≤ ${d}` : `> ${dividers[i - 1]} và ≤ ${d}`));
+  labels.push(`> ${dividers[dividers.length - 1]}`);
+  const pct = (n, total) => `${((n / total) * 100).toFixed(2)}%`;
+  const rows = series.map((s) => {
+    const bins = new Array(labels.length).fill(0);
+    s.counts.forEach((c) => { bins[dividers.filter((d) => c > d).length]++; });
+    const total = s.counts.length;
+    return `<tr><th>${s.name}</th><td>${total}</td>${bins.map((n) => `<td>${n} (${pct(n, total)})</td>`).join('')}</tr>`;
+  });
+  box.innerHTML = `<table class="hit-table"><tbody>`
+    + `<tr><th></th><th>Số lần trúng</th>${labels.map((l) => `<th>${l.replace(/>/g, '&gt;')}</th>`).join('')}</tr>`
+    + rows.join('') + `</tbody></table>`;
+}
+
+function addDividerInput() {
+  const item = document.createElement('span');
+  item.className = 'divider-item';
+  item.innerHTML = '<input type="text" class="divider-input" /><button type="button" class="divider-remove" title="Xóa divider">×</button>';
+  document.querySelector('#dividers').appendChild(item);
+  item.querySelector('input').focus();
+}
+
+// Gõ divider thì cập nhật bảng ngay trên kết quả đã tải; nút × xóa ô (luôn giữ lại ít nhất một ô)
+(function initDividers() {
+  const box = document.querySelector('#dividers');
+  const add = document.querySelector('#add-divider');
+  if (!box || !add) return;
+  add.addEventListener('click', addDividerInput);
+  box.addEventListener('input', () => drawDividerStats(lastResult));
+  box.addEventListener('click', (e) => {
+    const btn = e.target.closest && e.target.closest('.divider-remove');
+    if (!btn) return;
+    const items = box.querySelectorAll('.divider-item');
+    if (items.length > 1) btn.parentElement.remove();
+    else box.querySelector('.divider-input').value = '';
+    drawDividerStats(lastResult);
+  });
+})();
 
 function readRangeInputs() {
   return {

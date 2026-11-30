@@ -15,6 +15,38 @@ const fetchOffUrl = 'https://bingo-backend-roz7.onrender.com/data.json';
 // Backend local (server/server.mjs): nhận kì mới từ API online để thêm vào DB
 const syncUrl = 'https://bingo-backend-roz7.onrender.com/sync';
 
+// Backend trên Render gói free ngủ sau ~15 phút không có request: request đầu bị treo rồi lỗi (502 của Render không kèm CORS
+// nên trình duyệt chỉ báo "Failed to fetch"), tới khi server dậy (~30-60 giây) thì request sau mới chạy.
+// wakeBackend() gọi /health lặp lại cho tới khi server trả lời; fetchBackend() đợi server dậy rồi mới gửi request thật
+// (nên POST không bị gửi lặp). Trang tự gọi wakeBackend() khi mở để server dậy sẵn trước khi bấm nút.
+const BACKEND_AWAKE_MS = 10 * 60 * 1000;
+let backendAwakeAt = 0;
+let wakePromise = null;
+
+function wakeBackend() {
+  if (Date.now() - backendAwakeAt < BACKEND_AWAKE_MS) return Promise.resolve();
+  if (!wakePromise) {
+    wakePromise = (async () => {
+      const healthUrl = new URL('/health', syncUrl).href;
+      for (let i = 0; i < 20; i++) {
+        try {
+          const res = await fetch(healthUrl, { signal: AbortSignal.timeout(8000), cache: 'no-store' });
+          if (res.ok) { backendAwakeAt = Date.now(); return; }
+        } catch (e) { /* server đang dậy, thử lại */ }
+        await new Promise((r) => setTimeout(r, 3000));
+      }
+    })().finally(() => { wakePromise = null; });
+  }
+  return wakePromise;
+}
+
+async function fetchBackend(url, options) {
+  await wakeBackend();
+  return fetch(url, options);
+}
+
+wakeBackend();
+
 function getHoa(winningResult) {
   const s = String(winningResult);
   return s[0] === s[1] && s[1] === s[2] ? parseInt(s[0]) : null;
@@ -55,7 +87,7 @@ function formatDrawNotification(draw) {
 async function syncOnline() {
   const json = await (await fetch(fetchUrl, fetchOptions)).json();
   const body = JSON.stringify({ gbingoDraws: json.gbingoDraws });
-  const post = (token) => fetch(syncUrl, {
+  const post = (token) => fetchBackend(syncUrl, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...(token && { 'X-Sync-Token': token }) },
     body

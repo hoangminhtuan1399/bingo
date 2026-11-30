@@ -45,6 +45,40 @@ function countTotal(totalArr, results) {
     return getResultsByWeek(res);
 }
 
+// Với mỗi mục (keys: [{ key, mean }]): count (số kì từ lần ra trước đó) của `limit` lần xuất hiện gần nhất, mới → cũ (cùng cách tính count với countTotal),
+// kèm `waiting` = số kì đang chờ kể từ lần ra gần nhất (giống chuỗi chưa ra kết quả ở cuối countTotal). Mục chưa từng ra: counts rỗng, waiting null.
+// matches(winningResult, key): kết quả có thuộc mục này không. mean: count trung bình lý thuyết = 216 kết quả / số kết quả thuộc mục.
+function recentCountsBy(results, limit, keys, matches) {
+    return keys.map(({ key, mean }) => {
+        const counts = [];
+        let last = -1; // index lần ra gần nhất của mục này
+        results.forEach(({ winningResult, drawAt }, index) => {
+            if (!winningResult || !matches(String(winningResult), key)) return;
+            counts.push({ count: index - last, winningResult, drawAt });
+            last = index;
+        });
+        return { key, mean, waiting: last < 0 ? null : results.length - 1 - last, counts: counts.reverse().slice(0, limit) };
+    });
+}
+
+// Tổng 3..18 (VD tổng 10 có 27/216 tổ hợp → trung bình 8)
+function recentTotalCounts(results, limit) {
+    const keys = Object.keys(totalCombinations).map((t) => ({ key: +t, mean: 216 / totalCombinations[t] }));
+    return recentCountsBy(results, limit, keys, (r, total) => getTotal(r) === total);
+}
+
+// Hoa 1..6 (nnn): 1/216 → trung bình 216
+function recentTripleCounts(results, limit) {
+    const keys = [1, 2, 3, 4, 5, 6].map((n) => ({ key: n, mean: 216 }));
+    return recentCountsBy(results, limit, keys, (r, n) => r === String(n).repeat(3));
+}
+
+// Đôi 1..6: tính như checkDouble/countDouble (có ít nhất 2 số n, gồm cả hoa nnn): 16/216 → trung bình 13.5
+function recentDoubleCounts(results, limit) {
+    const keys = [1, 2, 3, 4, 5, 6].map((n) => ({ key: n, mean: 216 / 16 }));
+    return recentCountsBy(results, limit, keys, (r, n) => checkDouble([n], r));
+}
+
 function countTriple(tripleArr, results) {
     const res = [];
     let count = 1;

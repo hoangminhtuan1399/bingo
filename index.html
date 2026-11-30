@@ -30,13 +30,23 @@
                     <input type="text" id="max-range" />
                 </div>
                 <div>
-                    <button data-fetch onclick="runWithLoading(this, handleGetOnlineIndexStatistic)">Get onl index</button>
+                    <label for="source">Nguồn</label>
+                    <select id="source">
+                        <option value="online">Online</option>
+                        <option value="offline">Offline</option>
+                    </select>
                 </div>
                 <div>
-                    <button data-fetch onclick="runWithLoading(this, handleGetOnlineTotal)">Get onl total</button>
+                    <button data-fetch onclick="runWithLoading(this, handleGetIndexStatistic)">Get index</button>
                 </div>
                 <div>
-                    <button data-fetch onclick="runWithLoading(this, handleGetOnlineTriple)">Get onl triple</button>
+                    <button data-fetch onclick="runWithLoading(this, handleGetTotal)">Get total</button>
+                </div>
+                <div>
+                    <button data-fetch onclick="runWithLoading(this, handleGetTriple)">Get triple</button>
+                </div>
+                <div>
+                    <button data-fetch onclick="runWithLoading(this, handleRecent)">Gần đây</button>
                 </div>
                 <div>
                     <button data-fetch onclick="runWithLoading(this, handleSyncOnline)">Sync onl → DB</button>
@@ -44,20 +54,23 @@
                 <div>
                     <button id="subscribe-btn" onclick="handleToggleSubscribe()">Subscribe</button>
                 </div>
-                <div>
-                    <button data-fetch onclick="runWithLoading(this, handleGetOfflineTotal)">Get off total</button>
-                </div>
-                <div>
-                    <button data-fetch onclick="runWithLoading(this, handleGetOfflineTriple)">Get off triple</button>
-                </div>
             </div>
         </div>
+        <div class="divider-row">
+            <label>Divider</label>
+            <div id="dividers">
+                <span class="divider-item"><input type="text" class="divider-input" /><button type="button" class="divider-remove" title="Xóa divider">×</button></span>
+            </div>
+            <button type="button" id="add-divider">Thêm divider</button>
+        </div>
         <div id="subscribe-status"></div>
+        <div id="recent-totals"></div>
         <br />
         <div id="all-result-form"></div>
         <br />
         <button id="chart-toggle" onclick="handleToggleChart()">Hiện biểu đồ</button>
         <div id="chart" hidden></div>
+        <div id="divider-stats"></div>
         <div id="best-ranges"></div>
         <br />
         <button id="hit-list-toggle" onclick="handleToggleHitList()">Hiện danh sách lần trúng</button>
