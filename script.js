@@ -82,10 +82,11 @@ function recentTotalCounts(results, limit) {
     return recentCountsBy(results, limit, keys, (r, total) => getTotal(r) === total);
 }
 
-// Hoa 1..6 (nnn): 1/216 → trung bình 216
+// Hoa 1..6 (nnn): 1/216 → trung bình 216; thêm hàng "Chung" = bất kì hoa nào (6/216 → trung bình 36, z = 20)
 function recentTripleCounts(results, limit) {
     const keys = [1, 2, 3, 4, 5, 6].map((n) => ({ key: n, mean: 216, z: 120 }));
-    return recentCountsBy(results, limit, keys, (r, n) => r === String(n).repeat(3));
+    keys.push({ key: 'Chung', mean: 36, z: 20 });
+    return recentCountsBy(results, limit, keys, (r, n) => (n === 'Chung' ? checkTriple(r) : r === String(n).repeat(3)));
 }
 
 // Đôi 1..6: tính như checkDouble/countDouble (có ít nhất 2 số n, gồm cả hoa nnn): 16/216 → trung bình 13.5
