@@ -44,14 +44,15 @@ const RECENT_LIMIT = 10;
 const emphasis = (on) => (on ? 'font-weight:bold' : 'color:#888');
 
 function renderRecentTable(label, rows) {
+  const minWindow = readStreakWindow();
   const head = Array.from({ length: RECENT_LIMIT }, (_, i) => `<th>${i === 0 ? 'Mới nhất' : i + 1}</th>`).join('');
   const body = rows.map((r) => {
     const cells = Array.from({ length: RECENT_LIMIT }, (_, i) => {
       const c = r.counts[i];
       return c ? `<td title="${c.winningResult} - ${c.drawAt || ''}" style="${emphasis(c.count > r.mean)}">${c.count}</td>` : '<td></td>';
     }).join('');
-    const s = r.streak;
-    const last = s ? `<td title="min (${STREAK_WINDOW} count gần nhất) = ${s.min}, x = ${s.x.toFixed(4)}, y = ${s.y} → 1-(1-x)^(y+1)">${s.prob.toFixed(4)}</td>` : '<td></td>';
+    const s = streakStat(r.all, minWindow);
+    const last = s ? `<td title="min (${minWindow} count gần nhất) = ${s.min}, x = ${s.x.toFixed(4)}, y = ${s.y} → 1-(1-x)^(y+1)">${s.prob.toFixed(4)}</td>` : '<td></td>';
     const waitingBold = r.waiting !== null && s && r.waiting < s.min;
     // min/z: in đậm khi đang chờ < min, min <= z và min/z <= hệ số × (1 - (1-x)^(y+1))
     const ratio = s ? s.min / r.z : null;
@@ -61,6 +62,13 @@ function renderRecentTable(label, rows) {
   }).join('');
   return `<table class="hit-table" cellpadding="3" style="border-collapse:collapse;font:12px sans-serif;margin-top:8px"><tbody>
       <tr><th>${label}</th><th>Đang chờ</th>${head}<th>1-(1-x)^(y+1)</th><th>min/z</th></tr>${body}</tbody></table>`;
+}
+
+// Số count gần nhất dùng để lấy min (ô "Số count lấy min", mặc định 20; ô trống/không hợp lệ → 20)
+function readStreakWindow() {
+  const el = document.querySelector('#streak-window');
+  const v = el ? parseInt(el.value) : NaN;
+  return v > 0 ? v : 20;
 }
 
 // Hệ số nhân với 1-(1-x)^(y+1) trong điều kiện in đậm min/z (ô "Hệ số min/z", mặc định 0.6; ô trống/không hợp lệ → 0.6)
@@ -91,9 +99,11 @@ async function handleRecent() {
   drawRecent();
 }
 
-(function initMinFactor() {
-  const el = document.querySelector('#min-factor');
-  if (el) el.addEventListener('input', drawRecent);
+(function initRecentInputs() {
+  ['#min-factor', '#streak-window'].forEach((sel) => {
+    const el = document.querySelector(sel);
+    if (el) el.addEventListener('input', drawRecent);
+  });
 })();
 
 // Chạy handler fetch với trạng thái loading: khóa mọi nút fetch, nút được bấm hiện "Đang tải…" đến khi xong (kể cả khi lỗi)
