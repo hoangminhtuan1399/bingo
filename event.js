@@ -51,7 +51,7 @@ function renderRecentTable(label, rows) {
       return c ? `<td title="${c.winningResult} - ${c.drawAt || ''}" style="${emphasis(c.count > r.mean)}">${c.count}</td>` : '<td></td>';
     }).join('');
     const s = r.streak;
-    const last = s ? `<td title="min = ${s.min}, x = ${s.x.toFixed(4)}, y = ${s.y} → 1-(1-x)^(y+1)">${s.prob.toFixed(4)}</td>` : '<td></td>';
+    const last = s ? `<td title="min (${STREAK_WINDOW} count gần nhất) = ${s.min}, x = ${s.x.toFixed(4)}, y = ${s.y} → 1-(1-x)^(y+1)">${s.prob.toFixed(4)}</td>` : '<td></td>';
     const waitingBold = r.waiting !== null && s && r.waiting < s.min;
     // min/z: in đậm khi đang chờ < min, min <= z và min/z <= hệ số × (1 - (1-x)^(y+1))
     const ratio = s ? s.min / r.z : null;

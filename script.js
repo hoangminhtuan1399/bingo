@@ -48,6 +48,9 @@ function countTotal(totalArr, results) {
 // Với mỗi mục (keys: [{ key, mean, z }], z = hệ số trúng giải Vietlott: mua 10k trúng z × 10k): count (số kì từ lần ra trước đó) của `limit` lần xuất hiện gần nhất, mới → cũ (cùng cách tính count với countTotal),
 // kèm `waiting` = số kì đang chờ kể từ lần ra gần nhất (giống chuỗi chưa ra kết quả ở cuối countTotal). Mục chưa từng ra: counts rỗng, waiting null.
 // matches(winningResult, key): kết quả có thuộc mục này không. mean: count trung bình lý thuyết = 216 kết quả / số kết quả thuộc mục.
+// Số count gần nhất dùng để lấy min (và x, y) — độc lập với số cột hiển thị `limit`
+const STREAK_WINDOW = 20;
+
 function recentCountsBy(results, limit, keys, matches) {
     return keys.map(({ key, mean, z }) => {
         const counts = [];
@@ -57,7 +60,7 @@ function recentCountsBy(results, limit, keys, matches) {
             counts.push({ count: index - last, winningResult, drawAt });
             last = index;
         });
-        return { key, mean, z, waiting: last < 0 ? null : results.length - 1 - last, streak: streakStat(counts, limit), counts: counts.reverse().slice(0, limit) };
+        return { key, mean, z, waiting: last < 0 ? null : results.length - 1 - last, streak: streakStat(counts, STREAK_WINDOW), counts: counts.reverse().slice(0, limit) };
     });
 }
 
