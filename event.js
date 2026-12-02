@@ -54,14 +54,14 @@ function renderRecentTable(label, rows) {
     const s = streakStat(r.all, minWindow);
     const last = s ? `<td title="min (${minWindow} count gần nhất) = ${s.min}, x = ${s.x.toFixed(4)}, y = ${s.y} → 1-(1-x)^(y+1)">${s.prob.toFixed(4)}</td>` : '<td></td>';
     const waitingBold = r.waiting !== null && s && r.waiting < s.min;
-    // min/z: in đậm khi đang chờ < min, min <= z và min/z <= hệ số × (1 - (1-x)^(y+1))
-    const ratio = s ? s.min / r.z : null;
-    const ratioBold = waitingBold && s.min <= r.z && ratio <= s.prob * readMinFactor();
-    const ratioCell = s ? `<td title="min = ${s.min}, z = ${r.z}" style="${emphasis(ratioBold)}">${ratio.toFixed(4)}</td>` : '<td></td>';
+    // (min - đang chờ)/z: in đậm khi đang chờ < min, min <= z và (min - đang chờ)/z <= hệ số × (1 - (1-x)^(y+1))
+    const ratio = s && r.waiting !== null ? (s.min - r.waiting) / r.z : null;
+    const ratioBold = ratio !== null && waitingBold && s.min <= r.z && ratio <= s.prob * readMinFactor();
+    const ratioCell = ratio !== null ? `<td title="min = ${s.min}, đang chờ = ${r.waiting}, z = ${r.z}" style="${emphasis(ratioBold)}">${ratio.toFixed(4)}</td>` : '<td></td>';
     return `<tr><th title="TB lý thuyết: ${+r.mean.toFixed(2)}">${r.key}</th><td style="${emphasis(waitingBold)}">${r.waiting === null ? '' : r.waiting}</td>${cells}${last}${ratioCell}</tr>`;
   }).join('');
   return `<table class="hit-table" cellpadding="3" style="border-collapse:collapse;font:12px sans-serif;margin-top:8px"><tbody>
-      <tr><th>${label}</th><th>Đang chờ</th>${head}<th>1-(1-x)^(y+1)</th><th>min/z</th></tr>${body}</tbody></table>`;
+      <tr><th>${label}</th><th>Đang chờ</th>${head}<th>1-(1-x)^(y+1)</th><th>(min-đang chờ)/z</th></tr>${body}</tbody></table>`;
 }
 
 // Số count gần nhất dùng để lấy min (ô "Số count lấy min", mặc định 10; ô trống/không hợp lệ → 10)
