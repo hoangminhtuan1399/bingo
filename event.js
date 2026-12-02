@@ -64,11 +64,11 @@ function renderRecentTable(label, rows) {
       <tr><th>${label}</th><th>Đang chờ</th>${head}<th>1-(1-x)^(y+1)</th><th>min/z</th></tr>${body}</tbody></table>`;
 }
 
-// Số count gần nhất dùng để lấy min (ô "Số count lấy min", mặc định 20; ô trống/không hợp lệ → 20)
+// Số count gần nhất dùng để lấy min (ô "Số count lấy min", mặc định 10; ô trống/không hợp lệ → 10)
 function readStreakWindow() {
   const el = document.querySelector('#streak-window');
   const v = el ? parseInt(el.value) : NaN;
-  return v > 0 ? v : 20;
+  return v > 0 ? v : 10;
 }
 
 // Hệ số nhân với 1-(1-x)^(y+1) trong điều kiện in đậm min/z (ô "Hệ số min/z", mặc định 0.6; ô trống/không hợp lệ → 0.6)
