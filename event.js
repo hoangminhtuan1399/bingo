@@ -54,9 +54,9 @@ function renderRecentTable(label, rows) {
     const s = streakStat(r.all, minWindow);
     const last = s ? `<td title="min (${minWindow} count gần nhất) = ${s.min}, x = ${s.x.toFixed(4)}, y = ${s.y} → 1-(1-x)^(y+1)">${s.prob.toFixed(4)}</td>` : '<td></td>';
     const waitingBold = r.waiting !== null && s && r.waiting < s.min;
-    // (min - đang chờ)/z: in đậm khi đang chờ < min, min <= z và (min - đang chờ)/z <= hệ số × (1 - (1-x)^(y+1))
+    // (min - đang chờ)/z: in đậm khi đang chờ < min và (min - đang chờ)/z <= hệ số × (1 - (1-x)^(y+1))
     const ratio = s && r.waiting !== null ? (s.min - r.waiting) / r.z : null;
-    const ratioBold = ratio !== null && waitingBold && s.min <= r.z && ratio <= s.prob * readMinFactor();
+    const ratioBold = ratio !== null && waitingBold && ratio <= s.prob * readMinFactor();
     const ratioCell = ratio !== null ? `<td title="min = ${s.min}, đang chờ = ${r.waiting}, z = ${r.z}" style="${emphasis(ratioBold)}">${ratio.toFixed(4)}</td>` : '<td></td>';
     return `<tr><th title="TB lý thuyết: ${+r.mean.toFixed(2)}">${r.key}</th><td style="${emphasis(waitingBold)}">${r.waiting === null ? '' : r.waiting}</td>${cells}${last}${ratioCell}</tr>`;
   }).join('');
