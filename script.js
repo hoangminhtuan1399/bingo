@@ -62,15 +62,14 @@ function recentCountsBy(results, limit, keys, matches) {
     });
 }
 
-// counts: mọi count của mục, cũ → mới. min = nhỏ nhất trong `limit` count gần nhất, bỏ qua count = 1
-// (nếu nhỏ nhất là 1 thì lấy giá trị nhỏ nhất kế tiếp > 1; cả cửa sổ đều là 1 thì min = 1);
+// counts: mọi count của mục, cũ → mới. min = nhỏ nhất trong `limit` count gần nhất, chỉ xét count >= floor
+// (floor = "Min tối thiểu", mặc định 1 = xét mọi count; không count nào >= floor thì min = floor);
 // x = tỉ lệ count <= min trong tất cả count; y = số count liên tiếp > min tính từ count <= min gần nhất đến nay;
 // prob = 1 - (1 - x)^(y + 1). Chưa có count nào: null.
-function streakStat(counts, limit) {
+function streakStat(counts, limit, floor = 1) {
     if (!counts.length) return null;
-    const recent = counts.slice(-limit).map((c) => c.count);
-    const aboveOne = recent.filter((c) => c > 1);
-    const min = aboveOne.length ? Math.min(...aboveOne) : 1;
+    const eligible = counts.slice(-limit).map((c) => c.count).filter((c) => c >= floor);
+    const min = eligible.length ? Math.min(...eligible) : floor;
     let below = 0;
     counts.forEach((c) => { if (c.count <= min) below++; });
     let y = 0;

@@ -45,13 +45,14 @@ const emphasis = (on) => (on ? 'font-weight:bold' : 'color:#888');
 
 function renderRecentTable(label, rows) {
   const minWindow = readStreakWindow();
+  const minFloor = readMinFloor();
   const head = Array.from({ length: RECENT_LIMIT }, (_, i) => `<th>${i === 0 ? 'Mới nhất' : i + 1}</th>`).join('');
   const body = rows.map((r) => {
     const cells = Array.from({ length: RECENT_LIMIT }, (_, i) => {
       const c = r.counts[i];
       return c ? `<td title="${c.winningResult} - ${c.drawAt || ''}" style="${emphasis(c.count > r.mean)}">${c.count}</td>` : '<td></td>';
     }).join('');
-    const s = streakStat(r.all, minWindow);
+    const s = streakStat(r.all, minWindow, minFloor);
     const last = s ? `<td title="min (${minWindow} count gần nhất) = ${s.min}, x = ${s.x.toFixed(4)}, y = ${s.y} → 1-(1-x)^(y+1)">${s.prob.toFixed(4)}</td>` : '<td></td>';
     const waitingBold = r.waiting !== null && s && r.waiting < s.min;
     // (min - đang chờ)/z: in đậm khi đang chờ < min và (min - đang chờ)/z <= hệ số × (1 - (1-x)^(y+1))
@@ -69,6 +70,13 @@ function readStreakWindow() {
   const el = document.querySelector('#streak-window');
   const v = el ? parseInt(el.value) : NaN;
   return v > 0 ? v : 10;
+}
+
+// Min chỉ xét các count >= giá trị này (ô "Min tối thiểu", mặc định 1 = chấp nhận min = 1; ô trống/không hợp lệ → 1)
+function readMinFloor() {
+  const el = document.querySelector('#min-floor');
+  const v = el ? parseInt(el.value) : NaN;
+  return v > 0 ? v : 1;
 }
 
 // Hệ số nhân với 1-(1-x)^(y+1) trong điều kiện in đậm min/z (ô "Hệ số min/z", mặc định 0.6; ô trống/không hợp lệ → 0.6)
@@ -100,7 +108,7 @@ async function handleRecent() {
 }
 
 (function initRecentInputs() {
-  ['#min-factor', '#streak-window'].forEach((sel) => {
+  ['#min-factor', '#streak-window', '#min-floor'].forEach((sel) => {
     const el = document.querySelector(sel);
     if (el) el.addEventListener('input', drawRecent);
   });
