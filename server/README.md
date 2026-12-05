@@ -1,7 +1,8 @@
-# bingo backend (Node + Turso, deploy lên Render)
+# bingo backend (Vercel + Turso)
 
 Phục vụ kết quả offline từ bảng `draws` và nhận kì mới từ nút "Sync onl → DB" của app.
-Không có `TURSO_DATABASE_URL` thì đọc/ghi thẳng file `crawl/bingo18.db` (`npm start`, cổng 8787).
+Logic ở `server/app.mjs`, dùng chung cho Vercel Function `api/index.mjs` (production, DB Turso) và `server/server.mjs` (chạy ở máy).
+Ở máy: `npm start`, cổng 8787; không có `TURSO_DATABASE_URL` thì đọc/ghi thẳng file SQLite `BINGO_DB` (mặc định `crawl/bingo18.db`).
 
 ## API
 - `GET /data.json` — `{ gbingoDraws: [{ drawAt, winningResult }] }` cùng định dạng `fetchOffUrl` cũ. Tham số: `from`, `to` (YYYY-MM-DD), `limit` (N kì mới nhất)
@@ -12,28 +13,23 @@ Không có `TURSO_DATABASE_URL` thì đọc/ghi thẳng file `crawl/bingo18.db` 
 ## Biến môi trường
 | Biến | Ý nghĩa |
 |---|---|
-| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Database trên Turso |
+| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Database trên Turso (bắt buộc trên Vercel); ở máy bỏ trống để dùng file SQLite |
+| `BINGO_DB` | Đường dẫn file SQLite khi chạy ở máy không dùng Turso |
 | `SYNC_TOKEN` | Nếu đặt, `POST /sync` phải gửi header `X-Sync-Token` đúng |
 | `ALLOWED_ORIGINS` | Origin trang web được gọi `POST /sync` (mặc định GitHub Pages; localhost luôn được) |
-| `PORT`, `BINGO_DB` | Cổng và đường dẫn DB local (chỉ dùng khi không có Turso) |
+| `PORT` | Cổng server khi chạy ở máy (mặc định 8787) |
 
-## Triển khai
-1. Tạo database trên Turso bằng [Turso CLI](https://docs.turso.tech/cli/installation). Windows cần WSL: mở PowerShell, gõ `wsl`, rồi cài CLI:
-   ```sh
-   curl -sSfL https://get.tur.so/install.sh | bash
-   turso auth login --headless        # trong WSL dùng --headless
-   turso db create bingo
-   turso db show bingo --url          # TURSO_DATABASE_URL
-   turso db tokens create bingo       # TURSO_AUTH_TOKEN
-   ```
-2. Nhập dữ liệu hiện có (chạy một lần, cần Node ≥ 22.13). PowerShell, ở thư mục gốc repo:
-   ```powershell
-   $env:TURSO_DATABASE_URL = "libsql://..."
-   $env:TURSO_AUTH_TOKEN = "..."
-   node server/import-to-turso.mjs
-   ```
-   (bash/WSL: `TURSO_DATABASE_URL=libsql://... TURSO_AUTH_TOKEN=... node server/import-to-turso.mjs`)
-3. Render: **New → Blueprint**, chọn repo (đọc `render.yaml` ở thư mục gốc), điền `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` và một `SYNC_TOKEN` tự đặt.
-4. Sửa `fetchOffUrl` và `syncUrl` trong `config.js` sang URL của Render rồi push. Lần đầu bấm "Sync onl → DB" app sẽ hỏi `SYNC_TOKEN` và nhớ trong trình duyệt.
+## Triển khai trên Vercel
+`vercel.json` rewrite mọi đường dẫn về `api/index.mjs` và đặt region `sin1` (Singapore).
 
-Bản Free của Render ngủ sau 15 phút không có truy cập, request đầu tiên sau đó chậm vì phải khởi động lại và nạp dữ liệu từ Turso.
+1. Vercel → Add New → Project, import repo này từ GitHub. Framework Preset: Other, Root Directory để mặc định (gốc repo), không cần Build Command.
+2. Environment Variables: `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `SYNC_TOKEN` (giữ giá trị cũ thì trình duyệt không phải nhập lại token).
+3. Deploy, rồi mở `https://<project>.vercel.app/health` phải thấy `{"ok":true}`, và `/latest` phải trả kì mới nhất từ Turso.
+4. Sửa `BACKEND_URL` trong `config.js` thành `https://<project>.vercel.app` rồi push.
+
+Mỗi lần push lên nhánh chính Vercel tự deploy lại.
+Mỗi instance đọc toàn bộ bảng từ Turso ở request đầu tiên, sau đó mỗi request chỉ đọc các kì mới hơn kì cuối. Sửa tay kì có giờ cũ hơn kì cuối thì phải Redeploy để instance đọc lại từ đầu.
+Nếu database Turso không ở gần Singapore, đổi `regions` trong `vercel.json` sang region gần database cho nhanh.
+
+## Script
+- `import-to-turso.mjs`: nạp `crawl/bingo18.db` lên Turso (cần Node ≥ 22.13, đặt `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`).
