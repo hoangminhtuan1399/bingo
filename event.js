@@ -1,7 +1,7 @@
 // Lấy kết quả theo nguồn đang chọn ở dropdown: online (API Vietlott, gọi từ máy người dùng) hoặc offline (backend DB)
 async function fetchDraws() {
   const offline = document.querySelector('#source').value === 'offline';
-  const res = offline ? await fetchBackend(fetchOffUrl) : await fetch(fetchUrl, fetchOptions);
+  const res = offline ? await fetch(fetchOffUrl) : await fetch(fetchUrl, fetchOptions);
   return (await res.json()).gbingoDraws;
 }
 

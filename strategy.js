@@ -211,7 +211,7 @@ function runStrategy(source, btn) {
       return;
     }
     status.textContent = 'Đang tải dữ liệu...';
-    const res = source === 'online' ? await fetch(fetchUrl, fetchOptions) : await fetchBackend(fetchOffUrl);
+    const res = source === 'online' ? await fetch(fetchUrl, fetchOptions) : await fetch(fetchOffUrl);
     const json = await res.json();
     const draws = json.gbingoDraws;
     status.textContent = 'Đang tính...';
