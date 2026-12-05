@@ -49,23 +49,16 @@
                     </select>
                 </div>
                 <div>
-                    <button data-fetch onclick="runWithLoading(this, handleGetIndexStatistic)">Get index</button>
+                    <label for="subscribe-rules">Kết quả subscribe</label>
+                    <input type="text" id="subscribe-rules" value="h*" placeholder="vd. t4 t5 t16 t17 h*" />
                 </div>
-                <div>
-                    <button data-fetch onclick="runWithLoading(this, handleGetTotal)">Get total</button>
-                </div>
-                <div>
-                    <button data-fetch onclick="runWithLoading(this, handleGetTriple)">Get triple</button>
-                </div>
-                <div>
-                    <button data-fetch onclick="runWithLoading(this, handleRecent)">Gần đây</button>
-                </div>
-                <div>
-                    <button data-fetch onclick="runWithLoading(this, handleSyncOnline)">Sync onl → DB</button>
-                </div>
-                <div>
-                    <button id="subscribe-btn" onclick="handleToggleSubscribe()">Subscribe</button>
-                </div>
+            </div>
+            <div class="flex button-row">
+                <button data-fetch onclick="runWithLoading(this, handleGetTotal)">Get total</button>
+                <button data-fetch onclick="runWithLoading(this, handleGetTriple)">Get triple</button>
+                <button data-fetch onclick="runWithLoading(this, handleRecent)">Gần đây</button>
+                <button data-fetch onclick="runWithLoading(this, handleSyncOnline)">Sync onl → DB</button>
+                <button id="subscribe-btn" onclick="handleToggleSubscribe()">Subscribe</button>
             </div>
         </div>
         <div class="divider-row">
@@ -80,8 +73,6 @@
         <br />
         <div id="all-result-form"></div>
         <br />
-        <button id="chart-toggle" onclick="handleToggleChart()">Hiện biểu đồ</button>
-        <div id="chart" hidden></div>
         <div id="divider-stats"></div>
         <div id="best-ranges"></div>
         <br />

@@ -2,8 +2,10 @@
 // gần cuối file, nên chỉ tải 100KB cuối (~1100 kì) bằng Range
 const DATA_URL = 'https://bingo18.top/data/data.json';
 const DATA_TAIL_BYTES = 100000;
-// Kì hoa đã báo gần nhất, lưu chung KV với subscription nên có prefix để phân biệt
-const LAST_HOA_KEY = 'state:lastHoa';
+// Kì đã xử lý gần nhất, lưu chung KV với subscription nên có prefix để phân biệt
+const LAST_DRAW_KEY = 'state:lastDraw';
+// Subscription cũ chưa có quy tắc thì chỉ báo hoa như trước
+const DEFAULT_RULES = 'h*';
 
 const encoder = new TextEncoder();
 
@@ -103,8 +105,36 @@ function getHoa(winningResult) {
   return s[0] === s[1] && s[1] === s[2] ? parseInt(s[0]) : null;
 }
 
-// Kì mới nhất, hoa (null nếu không phải hoa) và số kì chưa ra hoa trước đó
-// (VD hoa ở kì 100 và 180 -> 80). prevHoaGap = null nếu không thấy hoa trước đó trong `total` kì
+function getTotal(winningResult) {
+  return [...String(winningResult)].reduce((sum, d) => sum + parseInt(d), 0);
+}
+
+// Quy tắc subscribe: các mục cách nhau bằng dấu cách, tx = tổng bằng x (3-18), hx = hoa x (1-6), h* = mọi hoa.
+// Trả về { totals, hoas, text } hoặc null nếu có mục sai
+function parseRules(text) {
+  const tokens = String(text || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) return null;
+  const totals = new Set();
+  const hoas = new Set();
+  for (const token of tokens) {
+    const m = /^([th])(\d+|\*)$/.exec(token);
+    if (!m) return null;
+    const [, kind, value] = m;
+    if (kind === 'h' && value === '*') [1, 2, 3, 4, 5, 6].forEach((h) => hoas.add(h));
+    else if (value === '*') return null;
+    else if (kind === 't' && +value >= 3 && +value <= 18) totals.add(+value);
+    else if (kind === 'h' && +value >= 1 && +value <= 6) hoas.add(+value);
+    else return null;
+  }
+  return { totals, hoas, text: tokens.join(' ') };
+}
+
+function matchesRules(draw, rules) {
+  return (draw.hoa !== null && rules.hoas.has(draw.hoa)) || rules.totals.has(draw.total);
+}
+
+// Kì mới nhất, hoa (null nếu không phải hoa), tổng, và số kì chưa ra hoa / chưa ra tổng đó trước đó
+// (VD hoa ở kì 100 và 180 -> 80). Gap = null nếu không thấy trong `count` kì đã tải
 async function fetchLatestDraw() {
   const res = await fetch(DATA_URL, { headers: { Range: `bytes=-${DATA_TAIL_BYTES}` } });
   if (!res.ok) throw new Error(`${DATA_URL} -> ${res.status}`);
@@ -116,23 +146,30 @@ async function fetchLatestDraw() {
   const last = draws.length - 1;
   const { winningResult, drawAt } = draws[last];
   const hoa = getHoa(winningResult);
-  let prevHoaGap = null;
-  if (hoa !== null) {
-    for (let i = last - 1; i >= 0; i--) {
-      if (getHoa(draws[i].winningResult) !== null) {
-        prevHoaGap = last - i;
-        break;
-      }
-    }
-  }
-  return { winningResult, drawAt, hoa, prevHoaGap, total: draws.length };
+  const total = getTotal(winningResult);
+  // Số kì kể từ lần gần nhất thoả điều kiện, null nếu không thấy trong dữ liệu đã tải
+  const gapSince = (matches) => {
+    for (let i = last - 1; i >= 0; i--) if (matches(draws[i].winningResult)) return last - i;
+    return null;
+  };
+  const prevHoaGap = hoa === null ? null : gapSince((r) => getHoa(r) !== null);
+  const prevTotalGap = gapSince((r) => getTotal(r) === total);
+  return { winningResult, drawAt, hoa, prevHoaGap, total, prevTotalGap, count: draws.length };
 }
 
-function formatHoaMessage(draw) {
-  const gap = draw.prevHoaGap === null ? `≥${draw.total - 1}` : draw.prevHoaGap;
+// Khớp hoa thì báo theo hoa, còn lại báo theo tổng
+function formatMessage(draw, rules) {
+  const fmtGap = (gap) => (gap === null ? `≥${draw.count - 1}` : gap);
+  if (draw.hoa !== null && rules.hoas.has(draw.hoa)) {
+    return {
+      title: `Hoa ${draw.hoa}`,
+      body: `${draw.winningResult} - Hoa ${draw.hoa}\nChưa ra hoa trước đó: ${fmtGap(draw.prevHoaGap)} kì`,
+      tag: draw.drawAt
+    };
+  }
   return {
-    title: `Hoa ${draw.hoa}`,
-    body: `${draw.winningResult} - Hoa ${draw.hoa}\nChưa ra hoa trước đó: ${gap} kì`,
+    title: `Tổng ${draw.total}`,
+    body: `${draw.winningResult} - Tổng ${draw.total}\nChưa ra tổng ${draw.total} trước đó: ${fmtGap(draw.prevTotalGap)} kì`,
     tag: draw.drawAt
   };
 }
@@ -170,8 +207,11 @@ export default {
     if (url.pathname === '/subscribe' && request.method === 'POST') {
       const sub = await request.json();
       if (!sub || !sub.endpoint || !sub.keys) return reply({ error: 'invalid subscription' }, 400);
-      await env.SUBS.put(await sha256Hex(sub.endpoint), JSON.stringify(sub));
-      return reply({ ok: true });
+      const rules = parseRules(sub.rules === undefined ? DEFAULT_RULES : sub.rules);
+      if (!rules) return reply({ error: 'invalid rules' }, 400);
+      const { endpoint, keys } = sub;
+      await env.SUBS.put(await sha256Hex(endpoint), JSON.stringify({ endpoint, keys, rules: rules.text }));
+      return reply({ ok: true, rules: rules.text });
     }
 
     if (url.pathname === '/unsubscribe' && request.method === 'POST') {
@@ -183,21 +223,22 @@ export default {
     return reply({ error: 'not found' }, 404);
   },
 
-  // Cron mỗi phút: chỉ gửi push khi kì mới nhất là hoa và chưa báo kì đó.
-  // iOS luôn hiện noti cho mỗi push nhận được, nên không được gửi push khi không có hoa
+  // Cron mỗi phút: mỗi kì mới chỉ xử lý một lần, push tới các máy có quy tắc khớp kết quả.
+  // iOS luôn hiện noti cho mỗi push nhận được, nên không được gửi push khi không khớp
   async scheduled(event, env) {
     const draw = await fetchLatestDraw();
-    if (!draw || draw.hoa === null) return;
-    if (await env.SUBS.get(LAST_HOA_KEY) === draw.drawAt) return;
-    await env.SUBS.put(LAST_HOA_KEY, draw.drawAt);
+    if (!draw) return;
+    if (await env.SUBS.get(LAST_DRAW_KEY) === draw.drawAt) return;
+    await env.SUBS.put(LAST_DRAW_KEY, draw.drawAt);
 
-    const message = formatHoaMessage(draw);
-    console.log(`hoa: ${message.body}`);
     const { keys } = await env.SUBS.list();
     await Promise.all(keys.filter(({ name }) => !name.startsWith('state:')).map(async ({ name }) => {
       const sub = JSON.parse(await env.SUBS.get(name));
+      const rules = parseRules(sub.rules || DEFAULT_RULES);
+      if (!rules || !matchesRules(draw, rules)) return;
+      const message = formatMessage(draw, rules);
       const res = await sendPush(sub, message, env);
-      console.log(`push ${name.slice(0, 8)} -> ${res.status}`);
+      console.log(`push ${name.slice(0, 8)} [${rules.text}] ${message.title} -> ${res.status}`);
       if (res.status === 404 || res.status === 410) await env.SUBS.delete(name);
     }));
   }

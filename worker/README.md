@@ -1,6 +1,6 @@
 # bingo-push (Cloudflare Worker)
 
-Chạy cron mỗi phút, đọc kết quả từ bingo18.top (API Vietlott chặn IP ngoài Việt Nam, cron chạy ở Singapore) và chỉ gửi Web Push khi kì mới nhất là hoa, kèm số kì chưa ra hoa trước đó. Không gửi push khi không có hoa vì iOS hiện noti cho mọi push.
+Chạy cron mỗi phút, đọc kết quả từ bingo18.top (API Vietlott chặn IP ngoài Việt Nam, cron chạy ở Singapore). Mỗi kì mới chỉ gửi Web Push tới máy có quy tắc subscribe khớp kết quả (vd. `t4 t5 t16 t17 h*`: tổng 4, 5, 16, 17 hoặc mọi hoa; `h2`: hoa 2), kèm số kì chưa ra tổng/hoa đó trước đó. Subscription cũ chưa có quy tắc thì mặc định `h*`. Không gửi push khi không khớp vì iOS hiện noti cho mọi push.
 Kiểm tra Worker đọc được dữ liệu không: mở `https://bingo-push.bingo-net.workers.dev/latest`.
 
 ## Triển khai

@@ -19,13 +19,6 @@ async function handleGetTriple() {
   displayResult(counts);
 }
 
-async function handleGetIndexStatistic() {
-  const results = await fetchDraws();
-  const counts = { newest: results[results.length - 1], ...countIndex(getValues(), results) };
-  console.log(counts);
-  displayResult(counts);
-}
-
 // Lấy kết quả online (gọi từ máy người dùng vì Vietlott chặn IP ngoài VN) rồi gửi backend thêm kì mới vào DB
 async function handleSyncOnline() {
   try {
@@ -143,7 +136,6 @@ function displayResult(result) {
   const best = findBestRanges(result);
   // JSON giữ nguyên kết quả count (không chèn best range, best range hiện ở bảng riêng)
   element.innerHTML = JSON.stringify(result, null, 2);
-  drawChart(result, best);
   drawBestRanges(best);
   lastResult = result;
   drawDividerStats(result);
@@ -388,13 +380,6 @@ function toggleAnalysis(box, btn) {
   renderBestTables(tables, [{ name: state.series[si].name, list }], { label: `Count thực tế (${hit.y})`, cell: verdict });
 }
 
-// Biểu đồ mặc định ẩn, bấm nút để bật/tắt (vẫn được vẽ sẵn khi ẩn)
-function handleToggleChart() {
-  const box = document.querySelector('#chart');
-  box.hidden = !box.hidden;
-  document.querySelector('#chart-toggle').textContent = box.hidden ? 'Hiện biểu đồ' : 'Ẩn biểu đồ';
-}
-
 // Danh sách lần trúng mặc định ẩn, bấm nút để bật/tắt (vẫn được vẽ sẵn khi ẩn)
 function handleToggleHitList() {
   const box = document.querySelector('#hit-list');
@@ -402,7 +387,7 @@ function handleToggleHitList() {
   document.querySelector('#hit-list-toggle').textContent = box.hidden ? 'Hiện danh sách lần trúng' : 'Ẩn danh sách lần trúng';
 }
 
-// Lấy các chuỗi count (theo thứ tự thời gian, cũ → mới) từ kết quả countTotal/countTriple/countIndex
+// Lấy các chuỗi count (theo thứ tự thời gian, cũ → mới) từ kết quả countTotal/countTriple
 function extractSeries(result) {
   if (!result || typeof result !== 'object') return [];
   const toSeries = (name, items) => {
@@ -421,162 +406,7 @@ function extractSeries(result) {
     const items = weekKeys.sort((a, b) => parseInt(a.slice(5)) - parseInt(b.slice(5))).flatMap((k) => result[k]);
     return [toSeries('count', items)];
   }
-  if (Array.isArray(result[0]) && Array.isArray(result[1]) && Array.isArray(result[2])) {
-    return [0, 1, 2].map((i) => toSeries(`vị trí ${i + 1}`, result[i]));
-  }
   return [];
-}
-
-// Biểu đồ có zoom: lăn chuột = zoom tại con trỏ, kéo = di chuyển, nhấp đôi / nút ⟲ = reset, pinch trên cảm ứng
-function drawChart(result, best) {
-  const box = document.querySelector('#chart');
-  if (!box) return;
-  const series = extractSeries(result).filter((s) => s.points.length);
-  if (!series.length) {
-    box.innerHTML = '';
-    return;
-  }
-
-  const colors = ['#1e40af', '#dc2626', '#16a34a'];
-  const W = 1200, H = 280, L = 40, R = 12, T = 12, B = 28;
-  const plotW = W - L - R;
-  const n = Math.max(...series.map((s) => s.points.length));
-  const minSpan = Math.min(n - 1, 10) || 1;
-  const view = { start: 0, end: Math.max(n - 1, 1) };
-
-  box.innerHTML = '';
-  const bar = document.createElement('div');
-  bar.style.cssText = 'font:12px sans-serif;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:4px';
-  const legend = series.length > 1
-    ? series.map((s, i) => `<span style="color:${colors[i % colors.length]};margin-right:6px">● ${s.name}</span>`).join('')
-    : '';
-  bar.innerHTML = `${legend}<button type="button" data-z="in">＋</button><button type="button" data-z="out">－</button><button type="button" data-z="reset">⟲</button><span data-role="range" style="color:#666"></span>`;
-  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-  svg.setAttribute('width', '100%');
-  svg.style.cssText = `max-width:${W}px;font:11px sans-serif;display:block;touch-action:pan-y;user-select:none;cursor:grab`;
-  box.append(bar, svg);
-  const rangeLabel = bar.querySelector('[data-role=range]');
-
-  function render() {
-    const i0 = Math.max(0, Math.floor(view.start));
-    const i1 = Math.min(n - 1, Math.ceil(view.end));
-    const span = view.end - view.start;
-    let maxY = 0;
-    series.forEach((s) => {
-      for (let i = i0; i <= i1 && i < s.points.length; i++) maxY = Math.max(maxY, s.points[i].y);
-      if (s.mean !== null) maxY = Math.max(maxY, s.mean);
-    });
-    const step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => maxY / s <= 6) || 1000;
-    const top = Math.max(Math.ceil(maxY / step) * step, step);
-    const x = (i) => L + ((i - view.start) / span) * plotW;
-    const y = (v) => T + (1 - v / top) * (H - T - B);
-
-    let out = `<defs><clipPath id="chart-clip"><rect x="${L}" y="${T}" width="${plotW}" height="${H - T - B}" /></clipPath></defs>`;
-    for (let v = 0; v <= top; v += step) {
-      out += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="#999" stroke-opacity="0.25" />`;
-      out += `<text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" fill="#666">${v}</text>`;
-    }
-    out += `<text x="${L}" y="${H - 8}" fill="#666">#${i0 + 1}</text>`;
-    out += `<text x="${W - R}" y="${H - 8}" text-anchor="end" fill="#666">#${i1 + 1} / ${n}</text>`;
-
-    out += '<g clip-path="url(#chart-clip)">';
-    const showDots = i1 - i0 <= 300;
-    series.forEach((s, si) => {
-      const color = colors[si % colors.length];
-      // Dải khoảng min-max tốt nhất (hạng 1)
-      const bandSrc = best && best.find((b) => b.name === s.name);
-      const band = bandSrc && bandSrc.list[0];
-      if (band) {
-        out += `<rect x="${L}" y="${y(band.max + 0.5)}" width="${plotW}" height="${y(band.min - 0.5) - y(band.max + 0.5)}" fill="${color}" fill-opacity="0.12"><title>Khoảng tốt nhất ${band.min}–${band.max}</title></rect>`;
-      }
-      if (s.mean !== null) {
-        out += `<line x1="${L}" x2="${W - R}" y1="${y(s.mean)}" y2="${y(s.mean)}" stroke="${color}" stroke-dasharray="4 4" stroke-opacity="0.6" />`;
-      }
-      const a = Math.max(0, i0 - 1), b = Math.min(s.points.length - 1, i1 + 1);
-      const pts = [];
-      for (let i = a; i <= b; i++) pts.push(`${x(i)},${y(s.points[i].y)}`);
-      out += `<polyline fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round" points="${pts.join(' ')}" />`;
-      if (showDots) {
-        for (let i = a; i <= b; i++) {
-          const p = s.points[i];
-          const open = p.winningResult === undefined; // điểm cuối chưa ra kết quả (đang chạy) vẽ rỗng
-          const tip = `${s.name}: ${p.y}${open ? ' (đang chạy)' : ` (kết quả ${p.winningResult})`}${p.drawAt ? ` - ${p.drawAt}` : ''}`;
-          out += `<circle cx="${x(i)}" cy="${y(p.y)}" r="3" fill="${open ? '#fff' : color}" stroke="${color}"><title>${tip}</title></circle>`;
-        }
-      }
-    });
-    out += '</g>';
-    svg.innerHTML = out;
-    rangeLabel.textContent = `${i1 - i0 + 1}/${n} điểm`;
-  }
-
-  function clampView(start, span) {
-    span = Math.min(Math.max(span, minSpan), Math.max(n - 1, 1));
-    start = Math.min(Math.max(start, 0), Math.max(n - 1, 1) - span);
-    view.start = start;
-    view.end = start + span;
-  }
-  // frac: vị trí con trỏ trong vùng vẽ (0..1) được giữ cố định khi zoom
-  function zoom(factor, frac) {
-    const span = view.end - view.start;
-    const anchor = view.start + frac * span;
-    const newSpan = span * factor;
-    clampView(anchor - frac * newSpan, newSpan);
-    render();
-  }
-  const fracOf = (clientX) => {
-    const rect = svg.getBoundingClientRect();
-    return Math.min(Math.max(((clientX - rect.left) / rect.width * W - L) / plotW, 0), 1);
-  };
-
-  bar.addEventListener('click', (e) => {
-    const z = e.target.dataset && e.target.dataset.z;
-    if (z === 'in') zoom(0.5, 0.5);
-    else if (z === 'out') zoom(2, 0.5);
-    else if (z === 'reset') { clampView(0, n); render(); }
-  });
-  svg.addEventListener('wheel', (e) => {
-    e.preventDefault();
-    zoom(e.deltaY < 0 ? 0.8 : 1.25, fracOf(e.clientX));
-  }, { passive: false });
-  svg.addEventListener('dblclick', () => { clampView(0, n); render(); });
-
-  const pointers = new Map();
-  let pinchDist = 0;
-  svg.addEventListener('pointerdown', (e) => {
-    svg.setPointerCapture(e.pointerId);
-    pointers.set(e.pointerId, { x: e.clientX });
-    if (pointers.size === 2) pinchDist = Math.abs([...pointers.values()][0].x - [...pointers.values()][1].x);
-    svg.style.cursor = 'grabbing';
-  });
-  svg.addEventListener('pointermove', (e) => {
-    const p = pointers.get(e.pointerId);
-    if (!p) return;
-    if (pointers.size === 1) {
-      const rect = svg.getBoundingClientRect();
-      const span = view.end - view.start;
-      const dx = e.clientX - p.x;
-      clampView(view.start - (dx / rect.width * W / plotW) * span, span);
-      p.x = e.clientX;
-      render();
-    } else if (pointers.size === 2) {
-      p.x = e.clientX;
-      const [a, b] = [...pointers.values()];
-      const dist = Math.abs(a.x - b.x);
-      if (pinchDist > 0 && dist > 0) zoom(pinchDist / dist, fracOf((a.x + b.x) / 2));
-      pinchDist = dist;
-    }
-  });
-  const release = (e) => {
-    pointers.delete(e.pointerId);
-    pinchDist = 0;
-    if (!pointers.size) svg.style.cursor = 'grab';
-  };
-  svg.addEventListener('pointerup', release);
-  svg.addEventListener('pointercancel', release);
-
-  render();
 }
 
 function urlBase64ToUint8Array(base64) {
@@ -599,6 +429,48 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch((e) => console.error('[sw] register failed:', e));
 }
 
+// Quy tắc subscribe: các mục cách nhau bằng dấu cách, tx = tổng bằng x (3-18), hx = hoa x (1-6), h* = mọi hoa.
+// Worker kiểm tra lại cùng quy tắc (worker/src/index.js). Trả về chuỗi đã chuẩn hoá, ném lỗi nếu có mục sai
+function parseSubscribeRules(text) {
+  const tokens = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!tokens.length) throw new Error('Nhập ít nhất một kết quả, vd. t4 h*');
+  const bad = tokens.filter((token) => {
+    const m = /^([th])(\d+|\*)$/.exec(token);
+    if (!m) return true;
+    const [, kind, value] = m;
+    if (value === '*') return kind !== 'h';
+    return kind === 't' ? +value < 3 || +value > 18 : +value < 1 || +value > 6;
+  });
+  if (bad.length) throw new Error(`Kết quả không hợp lệ: ${bad.join(' ')} (tổng t3-t18, hoa h1-h6 hoặc h*)`);
+  return tokens.join(' ');
+}
+
+const rulesInput = document.querySelector('#subscribe-rules');
+rulesInput.value = localStorage.getItem('subscribeRules') || rulesInput.value;
+
+async function postSubscription(sub, rules) {
+  const res = await postJson('/subscribe', { ...sub.toJSON(), rules });
+  if (!res.ok) throw new Error(`subscribe failed: ${res.status}`);
+  localStorage.setItem('subscribeRules', rules);
+}
+
+// Đang subscribe mà sửa quy tắc thì gửi lại cho Worker
+rulesInput.addEventListener('change', async () => {
+  const status = document.querySelector('#subscribe-status');
+  try {
+    const rules = parseSubscribeRules(rulesInput.value);
+    rulesInput.value = rules;
+    if (pushSupported) {
+      const sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription();
+      if (sub) await postSubscription(sub, rules);
+    }
+    await refreshSubscribeUi();
+  } catch (e) {
+    console.error(e);
+    status.textContent = `Lỗi: ${e.message}`;
+  }
+});
+
 async function refreshSubscribeUi() {
   const btn = document.querySelector('#subscribe-btn');
   const status = document.querySelector('#subscribe-status');
@@ -609,12 +481,24 @@ async function refreshSubscribeUi() {
   const reg = await navigator.serviceWorker.ready;
   const sub = await reg.pushManager.getSubscription();
   btn.textContent = sub ? 'Unsubscribe' : 'Subscribe';
-  status.textContent = sub ? 'Đang subscribe: sẽ báo khi có hoa, kể cả khi đóng app' : '';
+  const rules = localStorage.getItem('subscribeRules') || 'h*';
+  status.textContent = sub ? `Đang báo khi ra ${rules}, kể cả khi đóng app` : '';
 }
 
 async function handleToggleSubscribe() {
   const status = document.querySelector('#subscribe-status');
   if (!pushSupported) return refreshSubscribeUi();
+
+  // Kiểm tra quy tắc trước khi xin quyền thông báo
+  let rules = null;
+  if (document.querySelector('#subscribe-btn').textContent === 'Subscribe') {
+    try {
+      rules = parseSubscribeRules(rulesInput.value);
+    } catch (e) {
+      status.textContent = `Lỗi: ${e.message}`;
+      return;
+    }
+  }
 
   // Phải gọi ngay trong user gesture (iOS rất nghiêm ngặt việc này)
   const permissionPromise = Notification.permission === 'default'
@@ -637,13 +521,14 @@ async function handleToggleSubscribe() {
       return;
     }
 
+    rules = rules || parseSubscribeRules(rulesInput.value);
     const publicKey = await (await fetch(`${WORKER_URL}/vapid-public-key`)).text();
     const sub = await reg.pushManager.subscribe({
       userVisibleOnly: true,
       applicationServerKey: urlBase64ToUint8Array(publicKey)
     });
-    const res = await postJson('/subscribe', sub.toJSON());
-    if (!res.ok) throw new Error(`subscribe failed: ${res.status}`);
+    rulesInput.value = rules;
+    await postSubscription(sub, rules);
 
     // Noti xác nhận
     const draw = await fetchLatestDraw();

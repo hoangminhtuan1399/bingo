@@ -1,9 +1,9 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 
-// Worker chỉ gửi push khi có hoa, kèm sẵn nội dung { title, body, tag }
+// Worker chỉ gửi push khi kết quả khớp quy tắc subscribe, kèm sẵn nội dung { title, body, tag }
 self.addEventListener('push', (event) => {
-  let message = { title: 'Có hoa', body: '' };
+  let message = { title: 'Có kết quả', body: '' };
   try {
     message = event.data.json();
   } catch (e) {

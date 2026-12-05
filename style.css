@@ -8,6 +8,10 @@ body {
     gap: 0.5rem;
 }
 
+.button-row {
+    margin-top: 8px;
+}
+
 /* Bảng danh sách lần trúng: không viền ô, nhãn cột căn trái, cột thoáng, mỗi hàng có đường kẻ ngang (không ảnh hưởng bảng phân tích lồng bên trong) */
 .hit-table > tbody > tr > th {
     text-align: left;
